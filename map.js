@@ -4,7 +4,7 @@
 // past a station the colour runs along the road, and a new region fills with colour in one wave.
 // Complete days since the last measurement leave footprints ahead of you; they never move the marker.
 import { journeyIndex, goals, REGIONS, isCompleteDay, lastMeasureDate, weekStart, weekReport, daySupplies } from './engine.js';
-import { store } from './data.js';
+import { store as data } from './data.js';
 import { esc, fmtNum, fmtDay, iso, shiftDay, daysBetween, sheet, reduced, hourNow } from './ui.js';
 
 // Station points in a 100 x 400 box: summit on top (0-100), crater, hills, coast at the bottom (300-400).
@@ -62,7 +62,7 @@ function weekStretch() {
   const complete = days.filter(isCompleteDay).length;
   const prot = W.domains.find(d => d.k === 'protein');
   const trained = [...Array(7)].map((_, i) => shiftDay(start, i)).filter(d => d <= today && daySupplies(d).train.v === true).length;
-  const brief = (store.briefings || []).find(b => b.kind === 'weekly' && b.week_start === start) || (store.briefings || []).find(b => b.kind === 'weekly');
+  const brief = (data.briefings || []).find(b => b.kind === 'weekly' && b.week_start === start) || (data.briefings || []).find(b => b.kind === 'weekly');
   const cps = [
     { label: 'ימים שנסגרו כשלמים', v: complete, of: 5, note: 'מזה המאמן מכייל' },
     { label: 'ימים ביעד החלבון', v: prot ? prot.hit : 0, of: 5, note: 'שומר על השריר' },
