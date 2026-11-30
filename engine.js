@@ -127,6 +127,7 @@ export function daySupplies(day = iso()) {
     protein: { v: ms.length ? sum('protein') : null, goal: t.protein_lo, p: ms.length ? clamp(sum('protein') / t.protein_lo) : 0 },
     kcal: { v: ms.length ? sum('kcal') : null, lo: ms.length ? sum('kcal_low') || sum('kcal') : null, hi: ms.length ? sum('kcal_high') || sum('kcal') : null, goal: t.kcal_hi, p: ms.length ? clamp(sum('kcal') / t.kcal_hi) : 0 },
     train: { v: l.rest_day ? 'rest' : trainedToday ? true : l.trained === false ? false : null, p: (l.rest_day || trainedToday) ? 1 : 0 },
+    activity: { km: l.distance_km != null ? Number(l.distance_km) : null, kcal: l.active_kcal ?? null, min: l.exercise_min ?? null },
     meals: ms.length, creatine: l.creatine ?? null, weight: l.weight_kg ?? null, log: l
   };
 }
@@ -141,12 +142,14 @@ export function roadQuality(day = iso()) {
   const mealDays = sup.filter(s => s.meals >= 2);
   const protDays = mealDays.filter(s => s.protein.v >= t.protein_lo).length;
   const trainings = sup.filter(s => s.train.v === true).length;
+  const kmWeek = sup.reduce((s, x) => s + (x.activity.km || 0), 0);
   return {
     logged: { v: mealDays.length, of: 7, label: 'ימים עם ארוחות מתועדות' },
     protein: { v: protDays, of: mealDays.length, label: 'ימים ביעד החלבון' },
     steps: { v: steps, goal: t.steps, label: 'ממוצע צעדים' },
     sleep: { v: sleep, goal: t.sleep_h, label: 'ממוצע שינה' },
-    training: { v: trainings, goal: 3, label: 'אימונים השבוע' }
+    training: { v: trainings, goal: 3, label: 'אימונים השבוע' },
+    km: { v: kmWeek, label: 'ק״מ הליכה וריצה' }
   };
 }
 

@@ -1,5 +1,5 @@
 // Journey — "היום": opens in the world, supplies fill themselves, one "next thing" at a time.
-import { store, patchLog, logFor, mealsFor, addNote } from './data.js';
+import { store, patchLog, logFor, mealsFor, addNote, addWorkout } from './data.js';
 import { journeyIndex, daySupplies, goals, targets, sleepHours, lastMeasureDate, REGIONS } from './engine.js';
 import { esc, iso, shiftDay, daysBetween, fmtDay, fmtNum, hourNow, sheet, toast, reduced } from './ui.js';
 import { openMeals, mealRow } from './meals.js';
@@ -102,7 +102,10 @@ function buildMoments(d, S) {
     const expected = h < 11 ? 0 : h < 16 ? 1 : h < 21 ? 2 : 3;
     if (S.meals < expected) out.push({ kind: 'meal', title: S.meals === 0 ? 'ארוחה ראשונה' : 'הארוחה הבאה', text: 'צילום אחד מלמעלה. הקלוריות והחלבון יחושבו לבד.', cta: 'צילום ארוחה' });
   } else if (S.meals === 0) out.push({ kind: 'meal', title: 'ארוחות חסרות', text: 'אפשר להוסיף ארוחה קבועה או הערכה מהירה.', cta: 'הוספה' });
-  if (S.train.v == null && (!isToday || h >= 15))
+  const act = S.activity;
+  if (S.train.v == null && act.km != null && act.km >= 3)
+    out.push({ kind: 'walk', title: 'נראה שהייתה הליכה', text: `${fmtNum(act.km, 1)} ק״מ${act.min ? `, ${act.min} דקות פעילות` : ''} לפי אפליקציית הבריאות. לרשום כאימון הליכה?` });
+  else if (S.train.v == null && (!isToday || h >= 15))
     out.push({ kind: 'train', title: isToday ? 'האימון של היום' : 'אימון ביום הזה?', text: '' });
   if (l.creatine == null && (!isToday || h >= 8))
     out.push({ kind: 'creatine', title: 'קריאטין', text: '5 גרם, בכל שעה ביום.' });
@@ -123,6 +126,7 @@ function momentCard(m, i) {
     <div class="inline-in"><input class="num-in num" inputmode="decimal" placeholder="88.0" data-w aria-label="משקל"><span>ק״ג</span><button class="btn small" data-save>שמירה</button></div>
     <button class="link" data-skip>לא שוקל היום</button>`;
   else if (m.kind === 'train') body = `<div class="btn-row three"><button class="btn" data-t="yes">התאמנתי</button><button class="btn ghost" data-t="rest">יום חניה</button><button class="btn ghost" data-t="no">לא היום</button></div>`;
+  else if (m.kind === 'walk') body = `<div class="btn-row"><button class="btn" data-w2="yes">כן, אימון הליכה</button><button class="btn ghost" data-w2="other">אימון אחר</button></div>`;
   else if (m.kind === 'creatine') body = `<div class="btn-row"><button class="btn" data-c="yes">לקחתי</button><button class="btn ghost" data-c="no">לא היום</button></div>`;
   else body = `<button class="btn" data-go>${esc(m.cta)}</button>`;
   return `<article class="card moment ${i === 0 ? 'lead' : 'rest'}" data-moment="${i}">
@@ -153,6 +157,13 @@ function wireMoment(card, m) {
       patchLog(day, t === 'yes' ? { trained: true, rest_day: false } : t === 'rest' ? { rest_day: true, trained: false } : { trained: false, rest_day: false });
       done(t === 'yes' ? 'אימון נרשם' : t === 'rest' ? 'יום חניה, חלק מהתוכנית' : 'נרשם');
     });
+  } else if (m.kind === 'walk') {
+    card.querySelector('[data-w2="yes"]').onclick = async () => {
+      const a = daySupplies(day).activity;
+      try { await addWorkout({ day, kind: 'walk', duration_min: a.min || null, key_lifts: [], note: a.km ? `${a.km} ק״מ, ${a.kcal ?? '?'} קק״ל פעילות (מאפליקציית הבריאות)` : null }); } catch {}
+      patchLog(day, { trained: true, rest_day: false }); done('אימון הליכה נרשם');
+    };
+    card.querySelector('[data-w2="other"]').onclick = () => openTraining(day, { onDone: () => rerender() });
   } else if (m.kind === 'creatine') {
     card.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { patchLog(day, { creatine: b.dataset.c === 'yes' }); done('נרשם'); });
   } else if (m.kind === 'meal') card.querySelector('[data-go]').onclick = () => openMeals(day);
@@ -170,6 +181,8 @@ function openSupply(key) {
     const s = sheet(`<h2>צעדים</h2><p class="muted small">מתמלאים לבד כל לילה מאפליקציית הבריאות, דרך קיצור הדרך. אפשר גם לתקן ידנית.</p>
       <div class="inline-in"><input class="num-in num" inputmode="numeric" value="${l.steps ?? ''}" placeholder="—" data-v><span>צעדים</span></div>
       <p class="muted small">היעד: <span class="num">8,000–10,000</span> ביום. מעבר לזה התועלת הבריאותית מתיישרת.</p>
+      ${l.distance_km != null || l.active_kcal != null ? `<div class="macro4 three"><div><b class="num">${fmtNum(l.distance_km, 1)}</b><small>ק״מ</small></div><div><b class="num">${fmtNum(l.active_kcal)}</b><small>קק״ל פעילות</small></div><div><b class="num">${fmtNum(l.exercise_min)}</b><small>דקות פעילות</small></div></div>
+      <p class="muted small">מאפליקציית הבריאות, כולל הליכות מנייקי. הקלוריות הן הערכה של הטלפון: לא "מחזירים" אותן באוכל. הכיול השבועי כבר מתחשב בכל הפעילות דרך מגמת המשקל.</p>` : ''}
       <button class="btn" data-ok>שמירה</button>`);
     s.el.querySelector('[data-ok]').onclick = () => { const v = s.el.querySelector('[data-v]').value.trim(); patchLog(day, { steps: v === '' ? null : Math.max(0, Math.min(100000, Math.round(Number(v)))) }); s.close(); };
   } else if (key === 'sleep') {

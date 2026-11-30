@@ -76,6 +76,7 @@ export function renderRoute(view) {
         ${qRow(q.steps.label, q.steps.v != null ? fmtNum(q.steps.v) : '—', q.steps.v ? q.steps.v / q.steps.goal : 0)}
         ${qRow(q.sleep.label, q.sleep.v != null ? fmtNum(q.sleep.v, 1) + ' ש׳' : '—', q.sleep.v ? q.sleep.v / q.sleep.goal : 0)}
         ${qRow(q.training.label, `${q.training.v}`, q.training.v / q.training.goal)}
+        ${q.km.v ? qRow(q.km.label, fmtNum(q.km.v, 1), q.km.v / 30) : ''}
       </div>
       <p class="muted small">איכות הדרך משפיעה על התחזית ועל התדריך, לא על המיקום.</p>
     </section>
