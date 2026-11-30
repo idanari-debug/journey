@@ -3,7 +3,7 @@
 import { store, addMeal, deleteMeal, addFixedMeal, updateMeal, updateFixedMeal, removeFixedMeal, sb } from './data.js';
 import { esc, iso, fmtNum, sheet, toast, hourNow } from './ui.js';
 
-export const STATION_URL = 'https://claude.ai/artifact/RXTJ8c1gmmQAaEPUGsd22Q';
+export const STATION_URL = 'https://claude.ai/artifact/5FUPfTohNMTnUkYxhyJShq';
 export const SLOTS = [['breakfast', 'בוקר'], ['lunch', 'צהריים'], ['dinner', 'ערב'], ['snack', 'נשנושים ותוספות']];
 const SLOT_NAME = Object.fromEntries(SLOTS);
 const CONF = { high: 'ביטחון גבוה', medium: 'ביטחון בינוני', low: 'ביטחון נמוך' };

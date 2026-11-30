@@ -3,8 +3,9 @@
 // are in colour; what is ahead is black and white, with the road still visible. When the index moves
 // past a station the colour runs along the road, and a new region fills with colour in one wave.
 // Complete days since the last measurement leave footprints ahead of you; they never move the marker.
-import { journeyIndex, goals, REGIONS, isCompleteDay, lastMeasureDate } from './engine.js';
-import { esc, fmtNum, fmtDay, iso, shiftDay, daysBetween, sheet, reduced } from './ui.js';
+import { journeyIndex, goals, REGIONS, isCompleteDay, lastMeasureDate, weekStart, weekReport, daySupplies } from './engine.js';
+import { store } from './data.js';
+import { esc, fmtNum, fmtDay, iso, shiftDay, daysBetween, sheet, reduced, hourNow } from './ui.js';
 
 // Station points in a 100 x 400 box: summit on top (0-100), crater, hills, coast at the bottom (300-400).
 const PTS = [
@@ -51,6 +52,29 @@ function nextNeed(J) {
   return { pts, cm };
 }
 
+// Evening on the map: from 18:30 the world takes the colours of dusk, like the evening card. Never judges anything.
+const dusk = () => { const n = new Date(), m = n.getHours() * 60 + n.getMinutes(); return m >= 18 * 60 + 30 || m < 6 * 60; };
+
+// This week's stretch of road: three checkpoints from the week's own numbers, and the coach's focus.
+function weekStretch() {
+  const start = weekStart(), W = weekReport(start), today = iso();
+  const days = [...Array(7)].map((_, i) => shiftDay(start, i)).filter(d => d < today);
+  const complete = days.filter(isCompleteDay).length;
+  const prot = W.domains.find(d => d.k === 'protein');
+  const trained = [...Array(7)].map((_, i) => shiftDay(start, i)).filter(d => d <= today && daySupplies(d).train.v === true).length;
+  const brief = (store.briefings || []).find(b => b.kind === 'weekly' && b.week_start === start) || (store.briefings || []).find(b => b.kind === 'weekly');
+  const cps = [
+    { label: 'ימים שנסגרו כשלמים', v: complete, of: 5, note: 'מזה המאמן מכייל' },
+    { label: 'ימים ביעד החלבון', v: prot ? prot.hit : 0, of: 5, note: 'שומר על השריר' },
+    { label: 'אימונים', v: trained, of: 4, note: 'כוח והליכה' }
+  ];
+  return `<div class="card jm-week">
+    <div class="jm-next-h"><b>קטע הדרך של השבוע</b><span class="muted small">${W.avg != null ? `ציון ממוצע <span class="num">${W.avg}</span>` : ''}</span></div>
+    <div class="jm-cps">${cps.map(c => `<div class="jm-cp ${c.v >= c.of ? 'ok' : ''}"><i>${c.v >= c.of ? '<svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg>' : ''}</i><div><b><span class="num">${Math.min(c.v, 7)}</span>/<span class="num">${c.of}</span></b><span>${c.label}</span><small>${c.note}</small></div></div>`).join('')}</div>
+    ${brief?.content?.focus ? `<p class="small jm-focus"><span class="muted">הדגש של המאמן:</span> ${esc(brief.content.focus)}</p>` : ''}
+  </div>`;
+}
+
 export function mapHtml() {
   const J = journeyIndex();
   const pos = Math.min(12, J.index * 12 / 100);
@@ -65,7 +89,7 @@ export function mapHtml() {
   const regionState = (r) => r < J.regionIdx ? 'passed' : r === J.regionIdx ? 'current' : 'ahead';
   const seenRegion = store('journey.seenRegion', J.regionIdx);
   return `<section class="jmap-wrap">
-    <div class="jmap" data-from="${from}" data-to="${pos}">
+    <div class="jmap ${dusk() ? 'dusk' : ''}" data-from="${from}" data-to="${pos}">
       ${ORDER.map(r => `<div class="jm-region ${regionState(r)} ${r > seenRegion && r <= J.regionIdx ? 'reveal' : ''}" data-r="${r}"><img src="${REGIONS[r].img}" alt=""><span class="jm-name">${esc(REGIONS[r].name)}</span></div>`).join('')}
       <svg class="jm-road" viewBox="0 0 100 400" preserveAspectRatio="none" aria-hidden="true">
         <path class="jm-base" d="${curve(PTS)}"/>
@@ -84,6 +108,7 @@ export function mapHtml() {
       : `<b>הגעת לפסגה</b><p class="muted small">היעד הושג. מכאן שומרים עליו.</p>`}
       ${fp.length ? `<p class="small jm-fp-line"><span class="jm-fp-dot"></span><span>${fp.length === 1 ? 'יום שלם אחד' : `${fp.length} ימים שלמים`} מאז המדידה האחרונה, וכל אחד השאיר עקבה על הדרך. המדידה הבאה תקבע כמה התקדמת.</span></p>` : ''}
     </div>
+    ${weekStretch()}
   </section>`;
 }
 
