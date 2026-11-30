@@ -32,7 +32,7 @@ export function renderRoute(view, { embedded = false } = {}) {
       ${!J.comps.bf ? `<p class="muted small">אחרי שתי מדידות צוואר תתווסף הערכת אחוז שומן כאימות (15% מהמדד).</p>` : ''}
     </section>
 
-    <section class="card route-card">${trailSvg(J)}</section>
+    ${embedded ? '' : `<section class="card route-card">${trailSvg(J)}</section>`}
 
     <section class="card">
       <div class="card-h"><h2>מותניים</h2><span class="muted small">ס״מ</span></div>

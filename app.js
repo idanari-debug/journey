@@ -79,4 +79,10 @@ function openLink(hash) {
 navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data?.type === 'open' && userId) openLink(e.data.hash); });
 boot();
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator) {
+  // When a new version takes over, load it once, so updates appear without closing the app twice.
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController && !reloaded && !document.querySelector('.sheet-back')) { reloaded = true; location.reload(); } });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
+}
