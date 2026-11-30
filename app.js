@@ -74,7 +74,7 @@ async function boot() {
 function openLink(hash) {
   go('today');
   if (hash === '#measure') setTimeout(openMeasure, 350);
-  else if (hash === '#evening' || hash === '#close') setTimeout(() => document.getElementById('evening')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 350);
+  else if (hash === '#evening' || hash === '#close') setTimeout(() => (document.getElementById('close-yesterday') || document.getElementById('evening'))?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 350);
 }
 navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data?.type === 'open' && userId) openLink(e.data.hash); });
 boot();

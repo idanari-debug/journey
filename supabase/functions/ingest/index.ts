@@ -75,8 +75,9 @@ Deno.serve(async (req) => {
   } else {
     const dist = row.distance_km as number | undefined, mins = row.exercise_min as number | undefined;
     if (dist != null && mins != null && dist >= WALK_KM && mins >= WALK_MIN)
-      fields = { kind: mins / dist < 7.5 ? 'run' : 'walk', intensity: effort(mins / dist), duration_min: mins, distance_km: dist, active_kcal: (row.active_kcal as number) ?? null,
-        note: `${dist} ק״מ · ${mins} דק׳ פעילות${row.active_kcal ? ` · ${row.active_kcal} קק״ל` : ''} · ${pace(dist, mins)} (מאפליקציית הבריאות)` };
+      fields = { kind: mins / dist < 7.5 ? 'run' : 'walk', intensity: effort(mins / dist), duration_min: mins, distance_km: dist, active_kcal: null,
+        // Day totals, not the session: the day's active energy is not attributed to the workout.
+        note: `סך היום: ${dist} ק״מ · ${mins} דק׳ פעילות · ${pace(dist, mins)} (מאפליקציית הבריאות, לא אימון נפרד)` };
   }
   let workout: string | null = null;
   if (fields) {

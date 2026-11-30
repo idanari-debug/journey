@@ -43,12 +43,14 @@ async function claim(userId: string, day: string, slot: string) {
 
 async function dueFor(userId: string, L: ReturnType<typeof local>) {
   const out: { slot: string; title: string; body: string; url: string }[] = [];
-  const [{ data: st }, { data: log }, { data: ms }, { data: lastM }, { data: wk }] = await Promise.all([
+  const Y = local(new Date(Date.now() - 24 * 3600e3)).day;
+  const [{ data: st }, { data: log }, { data: ms }, { data: lastM }, { data: wk }, { data: ylog }] = await Promise.all([
     db.from('settings').select('goals,targets').eq('user_id', userId).maybeSingle(),
     db.from('daily_logs').select('*').eq('user_id', userId).eq('day', L.day).maybeSingle(),
-    db.from('meals').select('kcal,protein,eaten_at').eq('user_id', userId).gte('eaten_at', new Date(Date.now() - 30 * 3600e3).toISOString()),
+    db.from('meals').select('kcal,protein,eaten_at').eq('user_id', userId).gte('eaten_at', new Date(Date.now() - 48 * 3600e3).toISOString()),
     db.from('measurements').select('measured_on').eq('user_id', userId).order('measured_on', { ascending: false }).limit(1),
-    db.from('workouts').select('kind').eq('user_id', userId).eq('day', L.day)
+    db.from('workouts').select('kind').eq('user_id', userId).eq('day', L.day),
+    db.from('daily_logs').select('day_complete').eq('user_id', userId).eq('day', Y).maybeSingle()
   ]);
   const goals = st?.goals || {}, T = { kcal_lo: 2200, kcal_hi: 2400, protein_lo: 140, ...(st?.targets || {}) };
   const meals = (ms || []).filter(m => dayOf(m.eaten_at) === L.day);
@@ -59,6 +61,10 @@ async function dueFor(userId: string, L: ReturnType<typeof local>) {
     out.push({ slot: 'weigh', title: 'יום שקילה', body: 'לפני אוכל ושתייה, אחרי שירותים. מספר אחד, שתי שניות.', url: '#today' });
 
   const last = lastM?.[0]?.measured_on;
+  // Yesterday not closed: one gentle morning reminder (the app lets him close it until midnight).
+  const yMeals = (ms || []).filter(m => dayOf(m.eaten_at) === Y).length;
+  if (L.min >= at(9) && L.min < at(12) && ylog?.day_complete == null && (yMeals || ylog))
+    out.push({ slot: 'close_y', title: 'אתמול עוד פתוח', body: yMeals ? `נרשמו אתמול ${yMeals} ארוחות. רשמת הכול? אפשר לסגור עד חצות.` : 'אתמול לא נסגר. אפשר להשלים ולסגור עד חצות.', url: '#close' });
   if (L.min >= at(9) && L.min < at(12) && (!last || daysBetween(last, L.day) >= 7) && (L.dow === 0 || (last && daysBetween(last, L.day) >= 8)))
     out.push({ slot: 'measure', title: 'המדידה השבועית', body: 'דקה אחת עם מטר: מותניים ובטן תחתונה. זה מה שמזיז אותך במסלול.', url: '#measure' });
 
