@@ -27,7 +27,7 @@ export function mealsHtml(day, items) {
   const groups = SLOTS.map(([k, name]) => ({ k, name, list: items.filter(m => slotOf(m) === k) }));
   return groups.map(g => `<div class="meal-group ${g.list.length ? '' : 'is-empty'}">
       <div class="mg-h"><b>${g.name}</b>${g.list.length ? `<span class="muted small"><span class="num">${fmtNum(g.list.reduce((s, m) => s + (m.kcal || 0), 0))}</span> קק״ל · <span class="num">${fmtNum(g.list.reduce((s, m) => s + (m.protein || 0), 0))}</span> ג׳ חלבון</span>` : ''}
-        <button class="mg-add" data-add-slot="${g.k}" aria-label="הוספה ל${g.name}">+</button></div>
+        <button class="mg-add" data-add-slot="${g.k}" aria-label="הוספת פריט ל${g.name}">+ פריט</button></div>
       ${g.list.map(mealRow).join('')}</div>`).join('');
 }
 
@@ -58,10 +58,14 @@ function openMealDetail(m) {
   };
 }
 
-const parse = (txt) => {
-  const m = String(txt || '').trim().match(/JRN1:([A-Za-z0-9+/=]+)/);
+// Tolerant: iOS can add line breaks, spaces or invisible marks when copying long text.
+export const parse = (txt) => {
+  const flat = String(txt || '').replace(/[\s\u00a0\u200b-\u200f\u2028\u2029\ufeff]/g, '');
+  const m = flat.match(/JRN1:([A-Za-z0-9+/=_-]+)/) || flat.match(/^([A-Za-z0-9+/=]{24,})$/);
   if (!m) return null;
-  try { return JSON.parse(decodeURIComponent(escape(atob(m[1])))); } catch { return null; }
+  let b = m[1].replace(/-/g, '+').replace(/_/g, '/');
+  while (b.length % 4) b += '=';
+  try { return JSON.parse(decodeURIComponent(escape(atob(b)))); } catch { return null; }
 };
 
 // When you go to the station, the app remembers where the item belongs and offers the paste on return.
@@ -73,7 +77,7 @@ export function checkPendingPaste() { const p = getPending(); if (p && !document
 export function openMeals(day = iso(), slot = null, { returning = false } = {}) {
   slot = slot || (day === iso() ? slotNow() : 'lunch');
   const fixed = store.fixedMeals;
-  const s = sheet(`<h2>הוספה</h2>
+  const s = sheet(`<h2 data-title>הוספת פריט ל${SLOT_NAME[slot].split(' ')[0]}</h2>
     <div class="seg small" data-slot>${SLOTS.map(([k, n]) => `<button data-v="${k}" class="${k === slot ? 'on' : ''}">${n.split(' ')[0]}</button>`).join('')}</div>
     ${returning ? `<div class="return-box"><b>חזרת מהתחנה</b><p class="muted small">לוחצים כאן כדי להכניס את מה שהעתקת. אם מופיעה בועה "הדבק", לוחצים עליה.</p>
       <button class="btn" data-paste-big>הכנסת התוצאה מהתחנה</button><button class="link" data-cancel>לא עכשיו</button></div>` : ''}
@@ -93,10 +97,13 @@ export function openMeals(day = iso(), slot = null, { returning = false } = {}) 
       <div class="inline-in"><input class="num-in num" inputmode="numeric" data-qk placeholder="קק״ל"><input class="num-in num" inputmode="numeric" data-qp placeholder="חלבון"></div>
       <button class="btn ghost" data-quick>הוספה</button></details>`, { onClose: () => {} });
 
-  s.el.querySelectorAll('[data-slot] button').forEach(b => b.onclick = () => { slot = b.dataset.v; s.el.querySelectorAll('[data-slot] button').forEach(x => x.classList.toggle('on', x === b)); });
+  s.el.querySelectorAll('[data-slot] button').forEach(b => b.onclick = () => { slot = b.dataset.v; s.el.querySelectorAll('[data-slot] button').forEach(x => x.classList.toggle('on', x === b)); s.el.querySelector('[data-title]').textContent = `הוספת פריט ל${SLOT_NAME[slot].split(' ')[0]}`; });
   const add = async (meal, msg) => {
-    try { await addMeal({ eaten_at: whenFor(day), slot, ...meal }); setPending(null); s.close(); toast(msg); }
-    catch (e) { toast('לא נשמר, בדוק רשת', true); }
+    try {
+      const saved = await addMeal({ eaten_at: whenFor(day), slot, ...meal });
+      setPending(null); s.close();
+      setTimeout(() => afterAdd(day, slot, saved, meal.source !== 'fixed'), 300);
+    } catch (e) { toast('לא נשמר, בדוק רשת', true); }
   };
   const fromCode = (txt) => {
     const p = parse(txt);
@@ -124,4 +131,23 @@ export function openMeals(day = iso(), slot = null, { returning = false } = {}) 
     if (!(k > 0 && k < 5000)) { toast('צריך מספר קלוריות', true); return; }
     add({ source: 'manual', kcal: k, protein: p || null, note: s.el.querySelector('[data-qn]').value.trim() || null, confidence: 'low', kcal_low: Math.round(k * 0.75), kcal_high: Math.round(k * 1.3) }, 'נוספה הערכה');
   };
+}
+
+// After an item is added: add another to the same meal, or keep it as a fixed item for next time.
+function afterAdd(day, slot, m, canFix) {
+  const name = SLOT_NAME[slot].split(' ')[0];
+  const s = sheet(`<div class="done-mark"><svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="24"/><path d="M15 27l7 7 15-15"/></svg></div>
+    <h2 class="center">נוסף ל${name}</h2>
+    <p class="center"><b>${esc(titleOf(m))}</b></p>
+    <div class="macro4 three"><div><b class="num">${fmtNum(m.kcal)}</b><small>קק״ל</small></div><div><b class="num">${fmtNum(m.protein)}</b><small>חלבון</small></div><div><b class="num">${fmtNum(m.carbs)}</b><small>פחמימה</small></div></div>
+    <button class="btn" data-more>+ עוד פריט ל${name}</button>
+    ${canFix ? `<div class="fix-box"><input class="ta" data-fname value="${esc(titleOf(m))}" aria-label="שם הפריט הקבוע"><button class="btn ghost" data-fix>שמירה כפריט קבוע</button><p class="muted small">מאז הוא יופיע כצ'יפ, ולחיצה אחת מכניסה אותו עם כל הערכים.</p></div>` : ''}
+    <button class="link" data-done>סיום</button>`);
+  s.el.querySelector('[data-more]').onclick = () => { s.close(); setTimeout(() => openMeals(day, slot), 300); };
+  s.el.querySelector('[data-done]').onclick = s.close;
+  s.el.querySelector('[data-fix]')?.addEventListener('click', async () => {
+    const nm = s.el.querySelector('[data-fname]').value.trim(); if (!nm) { toast('צריך שם', true); return; }
+    try { await addFixedMeal({ name: nm, kcal: m.kcal, protein: m.protein, carbs: m.carbs, fat: m.fat, items: Array.isArray(m.items) ? m.items : [] }); toast(`"${nm}" נשמר כפריט קבוע`); s.el.querySelector('.fix-box').remove(); }
+    catch { toast('לא נשמר', true); }
+  });
 }

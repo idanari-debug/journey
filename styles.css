@@ -343,7 +343,7 @@ input[type=date]{background:var(--surface-2);border:1px solid var(--line);color:
 .mg-h .muted{flex:1}
 .meal-group.is-empty .mg-h b{color:var(--muted);font-weight:500}
 .meal-group.is-empty .mg-h{justify-content:space-between}
-.mg-add{margin-inline-start:auto;width:32px;height:32px;border-radius:50%;border:0;background:var(--surface-2);color:var(--accent-2);font-size:20px;line-height:1;cursor:pointer;flex:none}
+.mg-add{margin-inline-start:auto;height:32px;padding:0 12px;border-radius:16px;border:0;background:var(--surface-2);color:var(--accent-2);font-size:13px;cursor:pointer;flex:none}
 .meal-group .meal-row{padding:8px 0 8px 0;border-top:0}
 .target-line{margin:8px 0 0;border-top:1px solid var(--line);padding-top:10px}
 .fixed-chips{display:flex;flex-wrap:wrap;gap:8px}
@@ -353,3 +353,5 @@ input[type=date]{background:var(--surface-2);border:1px solid var(--line);color:
 .return-box .btn{margin-top:8px}
 /* soften the edges of the diorama renders so they melt into the card */
 .dio{-webkit-mask-image:radial-gradient(ellipse 60% 34% at 50% 64%,#000 70%,transparent 100%);mask-image:radial-gradient(ellipse 60% 34% at 50% 64%,#000 70%,transparent 100%)}
+
+.fix-box{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
