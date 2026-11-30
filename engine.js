@@ -19,7 +19,7 @@ export const goals = () => {
     weighDays: g.weigh_days || [0, 3, 5]
   };
 };
-export const targets = () => ({ kcal_lo: 2200, kcal_hi: 2400, protein_lo: 140, protein_hi: 170, steps: 9000, sleep_h: 7.5, ...(store.settings?.targets || {}) });
+export const targets = () => ({ kcal_lo: 2200, kcal_hi: 2400, protein_lo: 140, protein_hi: 170, steps: 9000, sleep_h: 7.5, water_l: 3, bottle_ml: 750, ...(store.settings?.targets || {}) });
 const height = () => Number(store.settings?.height_cm) || 175;
 
 export function sleepHours(start, end) {

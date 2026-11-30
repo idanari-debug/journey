@@ -68,6 +68,14 @@ export function renderToday(view, { go }) {
   view.querySelectorAll('[data-add-slot]').forEach(b => b.onclick = () => openMeals(day, b.dataset.addSlot));
   view.querySelector('[data-note]').onclick = openNote;
   view.querySelectorAll('[data-tile]').forEach(t => t.onclick = () => tileAction(t.dataset.tile, t));
+  const wt = view.querySelector('[data-tile="water"]');
+  if (wt) { let lp = null, long = false;
+    const start = () => { long = false; lp = setTimeout(() => { long = true; openWater(); }, 550); };
+    const stop = () => clearTimeout(lp);
+    wt.addEventListener('touchstart', start, { passive: true }); wt.addEventListener('touchend', stop); wt.addEventListener('touchmove', stop, { passive: true });
+    wt.addEventListener('contextmenu', e => { e.preventDefault(); });
+    wt.onclick = (e) => { if (long) { e.preventDefault(); long = false; return; } tileAction('water', wt); };
+  }
   view.querySelector('[data-qa="food"]').onclick = () => openMeals(day);
   view.querySelector('[data-qa="train"]').onclick = () => openTrainingFor(day);
   view.querySelector('[data-qa="note"]').onclick = openNote;
@@ -103,7 +111,8 @@ const IC = {
   train: 'M4 10v4M20 10v4M7 8v8M17 8v8M7 12h10',
   creatine: 'M9 3h6M10 3v5l-4 9a2 2 0 0 0 2 3h8a2 2 0 0 0 2-3l-4-9V3',
   weight: 'M5 20h14l-2-14H7zM9 10a3 3 0 0 1 6 0',
-  measure: 'M3 12h18M6 9v6M10 10v4M14 10v4M18 9v6'
+  measure: 'M3 12h18M6 9v6M10 10v4M14 10v4M18 9v6',
+  water: 'M10 3h4v3l2 3v10a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2V9l2-3zM8 13h8'
 };
 function tile(key, { title, value, status, state, p = null, wide = false }) {
   return `<button class="tile ${state} ${wide ? 'wide' : ''}" data-tile="${key}">
@@ -142,6 +151,10 @@ function boardHtml(d, S) {
     : S.train.v === 'rest' ? { title: 'אימון', value: 'יום חניה', status: 'חלק מהתוכנית', state: 'done' }
     : walkHint ? { title: 'אימון', value: 'הייתה הליכה?', status: `<span class="num">${fmtNum(S.activity.km, 1)}</span> ק״מ בבריאות. לחיצה לרישום`, state: 'todo' }
     : { title: 'אימון', value: 'עוד לא', status: 'לחיצה לרישום', state: (isToday && h < 15) ? 'auto' : 'todo' } });
+  const wml = Number(l.water_ml) || 0, bml = Number(t.bottle_ml) || 750, wgoal = Math.round((Number(t.water_l) || 3) * 1000);
+  tiles.push({ k: 'water', o: { title: 'מים', value: `<span class="num">${fmtNum(wml / 1000, 1)}</span><small> / ${fmtNum(wgoal / 1000, 1)} ל׳</small>`,
+    status: wml >= wgoal ? 'ביעד' : `לחיצה = עוד בקבוק (<span class="num">${fmtNum(bml / 1000, 2)}</span> ל׳)`,
+    state: wml >= wgoal ? 'done' : 'auto', p: wml / wgoal } });
   tiles.push({ k: 'creatine', o: l.creatine === true
     ? { title: 'קריאטין', value: 'לקחתי', status: '5 גרם', state: 'done' }
     : { title: 'קריאטין', value: 'עוד לא', status: 'לחיצה אחת לסימון', state: 'todo' } });
@@ -160,6 +173,13 @@ function boardHtml(d, S) {
 
 function tileAction(k, el) {
   const l = logFor(day) || {};
+  if (k === 'water') {
+    const bml = Number(targets().bottle_ml) || 750, next = (Number(l.water_ml) || 0) + bml;
+    el.classList.add('pop');
+    patchLog(day, { water_ml: next });
+    toast(`עוד בקבוק · ${fmtNum(next / 1000, 1)} ליטר היום. לחיצה ארוכה לתיקון`);
+    return;
+  }
   if (k === 'creatine') {
     const was = l.creatine === true;
     el.classList.add('pop');
@@ -274,3 +294,18 @@ function openNote() {
 }
 
 export const resetDay = () => { day = iso(); };
+
+// Water: a tap adds a bottle; a long press opens this sheet to fix the total.
+function openWater() {
+  const t = targets(), bml = Number(t.bottle_ml) || 750;
+  let v = Number((logFor(day) || {}).water_ml) || 0;
+  const s = sheet(`<h2>מים היום</h2>
+    <p class="muted small">כל לחיצה על הכרטיס מוסיפה בקבוק אחד. כאן מתקנים אם נלחץ בטעות. קפה, תה ומרק נספרים גם הם.</p>
+    <div class="water-step"><button class="btn ghost" data-m aria-label="בקבוק אחד פחות">−</button><b class="num" data-v></b><button class="btn ghost" data-p aria-label="בקבוק אחד יותר">+</button></div>
+    <button class="btn" data-ok>שמירה</button>`);
+  const out = s.el.querySelector('[data-v]'), show = () => { out.textContent = `${fmtNum(v / 1000, 2)} ל׳`; };
+  show();
+  s.el.querySelector('[data-m]').onclick = () => { v = Math.max(0, v - bml); show(); };
+  s.el.querySelector('[data-p]').onclick = () => { v = Math.min(10000, v + bml); show(); };
+  s.el.querySelector('[data-ok]').onclick = () => { patchLog(day, { water_ml: v }); s.close(); toast('נשמר'); };
+}
