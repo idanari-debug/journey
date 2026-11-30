@@ -494,3 +494,10 @@ input[type=date]{background:var(--surface-2);border:1px solid var(--line);color:
 .obs-rows .good b{color:var(--ok)}.obs-rows .up b{color:var(--warn)}
 .obs-note{font-size:14px;line-height:1.65;color:var(--text);opacity:.9;margin:6px 0 8px}
 @media (prefers-reduced-motion:reduce){.obs,.obs-bg,.obs-in{transition:none}.obs-trail i.new{animation:none}}
+
+.tile[data-tile="water"]{-webkit-touch-callout:none;user-select:none}
+.water-step{display:flex;align-items:center;justify-content:center;gap:18px;margin:14px 0}
+.water-step b{font-size:28px;min-width:110px;text-align:center}
+.water-step .btn{width:52px;height:52px;padding:0;font-size:24px}
+.date-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:12px 0 4px;font-size:14px}
+.date-row input{background:var(--surface-2);color:var(--text);border:1px solid rgba(242,240,236,.12);border-radius:10px;padding:8px 10px;font:inherit}

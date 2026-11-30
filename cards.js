@@ -117,30 +117,72 @@ function capture(rerender) {
   const prevOf = (a) => store.photos.find(p => p.angle === a);
   const s = sheet(`<h2>גלויה חדשה</h2>
     <ul class="check-list"><li>אותו מקום, אותו אור, אותו מרחק בכל פעם</li><li>הטלפון בגובה החזה, ישר, בטיימר או ביד של מישהו</li><li>עמידה רפויה, ידיים בצד, בלי לשאוב בטן</li></ul>
-    <div class="pc-grid cap">${['front', 'side', 'back'].map(a => `<label class="cap-slot" data-slot="${a}"><input type="file" accept="image/*" capture="environment" hidden><img alt="" data-prev-${a}><span>${ANG[a]}</span></label>`).join('')}</div>
-    <p class="muted small">התמונה הקודמת מאותה זווית מופיעה ברקע, כדי לשמור על אותה תנוחה.</p>
+    <div class="pc-grid cap">${['front', 'side', 'back'].map(a => `<label class="cap-slot" data-slot="${a}"><input type="file" accept="image/*" hidden><img alt="" data-prev-${a}><span>${ANG[a]}</span></label>`).join('')}</div>
+    <p class="muted small">התמונה הקודמת מאותה זווית מופיעה ברקע, כדי לשמור על אותה תנוחה. אפשר לצלם עכשיו או לבחור מספריית התמונות.</p>
+    <label class="date-row"><span>תאריך הצילום</span><input type="date" data-date value="${today}" max="${today}"></label>
+    <p class="muted small" data-date-note hidden></p>
     <button class="btn" data-save disabled>שמירה מוצפנת</button>`);
+  const dateIn = s.el.querySelector('[data-date]'), dateNote = s.el.querySelector('[data-date-note]');
+  let dateTouched = false; dateIn.onchange = () => { dateTouched = true; };
   ['front', 'side', 'back'].forEach(async a => {
     const slot = s.el.querySelector(`[data-slot="${a}"]`), img = slot.querySelector('img');
     const p = prevOf(a); if (p) { const u = await photoUrl(p); if (u) { img.src = u; img.classList.add('ghost'); } }
     slot.querySelector('input').onchange = (e) => {
       const f = e.target.files[0]; if (!f) return;
       shots[a] = f; img.src = URL.createObjectURL(f); img.classList.remove('ghost'); slot.classList.add('has');
+      shotDate(f).then(d => {
+        if (!d || dateTouched || d > today) return;
+        if (d !== dateIn.value) { dateIn.value = d; dateNote.hidden = false; dateNote.textContent = 'התאריך נלקח מהתמונה. אפשר לשנות אותו.'; }
+      });
       s.el.querySelector('[data-save]').disabled = false;
     };
   });
   s.el.querySelector('[data-save]').onclick = async (e) => {
     e.target.disabled = true; e.target.textContent = 'מצפין ומעלה…';
+    const takenOn = (dateIn.value && dateIn.value <= today) ? dateIn.value : today;
     try {
       for (const [a, f] of Object.entries(shots)) {
         const blob = await shrink(f), iv = crypto.getRandomValues(new Uint8Array(12));
         const cipher = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, KEY, await blob.arrayBuffer());
-        const path = `${store.userId}/${today}-${a}-${crypto.randomUUID()}.bin`;
+        const path = `${store.userId}/${takenOn}-${a}-${crypto.randomUUID()}.bin`;
         const { error } = await sb.storage.from('progress').upload(path, new Blob([cipher], { type: 'application/octet-stream' }));
         if (error) throw error;
-        await addPhotoRow({ taken_on: today, angle: a, storage_path: path, iv: b64(iv) });
+        await addPhotoRow({ taken_on: takenOn, angle: a, storage_path: path, iv: b64(iv) });
       }
       s.close(); toast('הגלויה נשמרה, מוצפנת'); rerender();
     } catch (err) { toast('לא נשמר, בדוק רשת', true); e.target.disabled = false; e.target.textContent = 'שמירה מוצפנת'; }
   };
+}
+
+// When was the photo taken? EXIF DateTimeOriginal for JPEG from the library; otherwise the file date,
+// unless that date is just "now" (a fresh camera shot or a file without its own date).
+async function shotDate(file) {
+  try {
+    const buf = new DataView(await file.slice(0, 256 * 1024).arrayBuffer());
+    const exif = exifDate(buf); if (exif) return exif;
+  } catch {}
+  const lm = file.lastModified;
+  if (lm && Date.now() - lm > 10 * 60 * 1000) return iso(new Date(lm));
+  return null;
+}
+function exifDate(v) {
+  if (v.byteLength < 4 || v.getUint16(0) !== 0xFFD8) return null;
+  let o = 2;
+  while (o + 4 < v.byteLength) {
+    const marker = v.getUint16(o), len = v.getUint16(o + 2);
+    if (marker === 0xFFE1 && v.getUint32(o + 4) === 0x45786966) {
+      const t = o + 10, le = v.getUint16(t) === 0x4949, u16 = (i) => v.getUint16(i, le), u32 = (i) => v.getUint32(i, le);
+      const readIfd = (ifd, want) => { const n = u16(t + ifd); for (let i = 0; i < n; i++) { const e = t + ifd + 2 + i * 12; if (u16(e) === want) return e; } return -1; };
+      const str = (e) => { const off = t + u32(e + 8); let r = ''; for (let i = 0; i < 19; i++) r += String.fromCharCode(v.getUint8(off + i)); return r; };
+      const ifd0 = u32(t + 4), sub = readIfd(ifd0, 0x8769);
+      let e = sub >= 0 ? readIfd(u32(sub + 8), 0x9003) : -1;
+      if (e < 0) e = readIfd(ifd0, 0x0132);
+      if (e < 0) return null;
+      const m = str(e).match(/^(\d{4}):(\d{2}):(\d{2})/);
+      return m ? `${m[1]}-${m[2]}-${m[3]}` : null;
+    }
+    if ((marker & 0xFF00) !== 0xFF00) break;
+    o += 2 + len;
+  }
+  return null;
 }
