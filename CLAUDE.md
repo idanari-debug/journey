@@ -16,7 +16,7 @@
 ## ארכיטקטורה
 - PWA סטטי על GitHub Pages: https://idanari-debug.github.io/journey/
 - Supabase, פרויקט `mvaitxsrghipvujrxjco`. התחברות: אימייל + סיסמה + TOTP חובה. RLS על כל טבלה.
-- קבצים: `app.js` (מעטפת וניתוב), `auth.js`, `data.js` (טעינה וכתיבה לסופבייס, store), `engine.js` (כל החישובים), `today.js`, `journey.js`/`world.js`/`route.js` (מפת המסע), `cards.js`, `meals.js`, `measure.js`, `evening.js` (כרטיס ערב מ-18:30), `observe.js` (נקודת תצפית אחרי מדידה שבועית), `training.js`, `settings.js`, `push.js`, `ui.js`, `sw.js` (מטמון `journey-shell-v15`, ויש להעלות גרסה בכל שינוי קבצים), `styles.css`.
+- קבצים: `app.js` (מעטפת וניתוב), `auth.js`, `data.js` (טעינה וכתיבה לסופבייס, store), `engine.js` (כל החישובים), `today.js`, `journey.js`/`world.js`/`route.js` (מפת המסע), `cards.js`, `meals.js`, `measure.js`, `evening.js` (כרטיס ערב מ-18:30), `daily.js` (סיכום יום, שורת שבוע וגיליון שבועות), `observe.js` (נקודת תצפית אחרי מדידה שבועית), `training.js`, `settings.js`, `push.js`, `ui.js`, `sw.js` (מטמון `journey-shell-v18`, ויש להעלות גרסה בכל שינוי קבצים), `styles.css`.
 - פונקציות קצה: `supabase/functions/ingest` (קליטה מהאייפון), `supabase/functions/notify` (התראות).
 
 ## עיקרון המנוע
@@ -28,9 +28,13 @@
 - יום שלם: `day_complete=true` (ועם ארוחות), או null עם 3 ארוחות ומעלה. `day_complete=false` לעולם לא נספר.
 - שומרי בריאות (`guards`): מאטים את המאמן, אף פעם לא דוחפים חזק יותר (ירידה מעל 1% בשבוע, חלבון מתחת ל-1.6 לק״ג, אנרגיה נמוכה, ירידת כוח, פלטו).
 - תחזית לפי שיפוע המותניים; כוח לפי Epley 1RM שבועי.
+- ציון יום (`dayScore`, `weekReport`): הרגלים בלבד, לא גוף, לא משפיע על המיקום. משקלים: חלבון 25, קלוריות 20, שינה 15, אימון או מנוחה 15, צעדים 15, מים 10. זיכוי עולה מרצפה ליעד (חלבון מחצי היעד, שינה מ-5 שעות, צעדים מ-3000, מים מליטר; קלוריות מאבדות זיכוי מלא ב-400 מחוץ לטווח). יום שלא נסגר כשלם = "חלקי" בלי ציון. רכיב בלי נתון יוצא והמשקלים מתנרמלים. מים חסרים נחשבים 0 מ-2026-12-01.
+- תצוגה: במסך היום, סיכום אתמול מחצות עד 08:30 (לא מציגים את היום עצמו, הוא עוד בתהליך ולפעמים יש אימון אחרי 21:00), ויום עבר כשגוללים אליו. שורת "השבוע שלך" בתחתית, וגיליון שבועות עם פירוט יום והצלחה לפי תחום (יום ביעד = 90% מהיעד).
+- מים: `water_ml` ב-`daily_logs`. לחיצה מוסיפה בקבוק (`bottle_ml` 750), לחיצה ארוכה מתקנת. יעד `water_l` 3. נכנס למונה "סגור" של מסך היום, לא למדד ולא ליום שלם. לא מסומן כמשימה פתוחה לפני 23:00. תזכורת אחת ב-23:00 בפונקציית `notify` (משבצת `water`) רק אם מתחת ליעד.
+- גלויות: אפשר לבחור מהגלריה (בלי `capture`), עם שדה תאריך שמתמלא מתאריך הצילום של התמונה.
 
 ## מודל נתונים (public, RLS)
-app_secrets, briefings, coach_notes, daily_logs (day, steps, sleep_h, sleep_start/end, protein_meals, bread_slices, trained, creatine, weight_kg, rest_day, note, active_kcal, distance_km, exercise_min, day_complete), fixed_meals, ingest_tokens (רק hash), meals, measurements, notify_log, progress_photos (מוצפנות), push_subscriptions, settings, workouts (kind, duration_min, key_lifts, note, intensity, source, distance_km, active_kcal, insights).
+app_secrets, briefings, coach_notes, daily_logs (day, steps, sleep_h, sleep_start/end, protein_meals, bread_slices, trained, creatine, weight_kg, rest_day, note, active_kcal, distance_km, exercise_min, day_complete, water_ml), fixed_meals, ingest_tokens (רק hash), meals, measurements, notify_log, progress_photos (מוצפנות, `taken_on` לפי תאריך הצילום), push_subscriptions, settings, workouts (kind, duration_min, key_lifts, note, intensity, source, distance_km, active_kcal, insights).
 
 ## קליטה מהאייפון (`ingest`, verify_jwt=false)
 - POST ל-`https://mvaitxsrghipvujrxjco.supabase.co/functions/v1/ingest`, כותרת `x-journey-token` (הטוקן נשמר אצלו בקיצור בלבד, ובסופבייס כ-SHA-256. **לא לרשום כאן**). הטוקן כתיבה בלבד.
@@ -53,7 +57,7 @@ app_secrets, briefings, coach_notes, daily_logs (day, steps, sleep_h, sleep_star
 
 ## התראות (Web Push, VAPID)
 - פונקציית `notify` (verify_jwt=false, מאומתת בכותרת `x-cron-secret`), משימת pg_cron בשם `journey-notify` כל 15 דקות, מניעת כפילות דרך `notify_log`.
-- משבצות בשעון ישראל: יום שקילה 07:30–11:00 (רק אם אין משקל), מדידה שבועית ראשון 09:00–12:00, ערב 19:00–20:30, סגירת יום 21:30–23:30 (רק אם `day_complete` ריק).
+- משבצות בשעון ישראל: יום שקילה 07:30–11:00 (רק אם אין משקל), מדידה שבועית ראשון 09:00–12:00, ערב 19:00–20:30, סגירת יום 21:30–23:30 (רק אם `day_complete` ריק), מים 23:00–23:30 (רק מתחת ליעד).
 - באייפון עובד רק מסמל מסך הבית. אומת: קיבל התראת בדיקה.
 
 ## המאמן והמשימות המתוזמנות
@@ -72,11 +76,13 @@ app_secrets, briefings, coach_notes, daily_logs (day, steps, sleep_h, sleep_star
 - סרטון אי אפשר לצפות, צילומי מסך כן.
 
 ## פתוח וצבר שיפורים
-1. לאמת שרשרת Nike באימון אמיתי: `workouts` ו-`daily_logs` (מרחק, קלוריות, דקות, עצימות).
+1. לאמת שרשרת Nike באימון אמיתי (אימון ב-2026-11-30 בערב, נכנס דרך האוטומציה של 23:45; לא לרשום ידנית ריצה או הליכה, זה חוסם את האימון האוטומטי): `workouts` ו-`daily_logs` (מרחק, קלוריות, דקות, עצימות).
 2. פורמט `nike_min`: אם מגיע "1 שעה 5 דקות" השרת יטעה. להמיר ליחידה אחת בקיצור.
 3. `active_kcal` יצא null בימים בלי אימון: לבדוק שוב אחרי אימון אמיתי.
 4. אין מילוי אחורה לימים קודמים (הקיצור קורא רק היום).
 5. אופציונלי, באישורו בלבד: החלפת טוקן הקליטה אחרי אימות מלא (הוא הופיע בשיחה).
 6. ליטוש עיצוב.
 7. דיוק התוכנה: בדיקת כיול, תחזית, כללי שומרים מול נתונים אמיתיים.
+9. מפת המסע החדשה (הוחלט): תמונת מפה אנכית חדשה בסגנון הדיורמות, 12 תחנות על הדרך. מה שעברת והאזור הנוכחי בצבע, מה שלפניך בשחור-לבן עם הדרך עדיין נראית. הצבע מתפשט לאורך הדרך במעבר תחנה ובגל אחד במעבר אזור. עקבות לימים שלמים, כרטיס "מה יזיז אותך לתחנה הבאה", יומן תחנות. הדיורמות נשארות לרגע פתיחת אזור. ייצור התמונה דורש קרדיטים ואישור.
+10. לחבר את ציוני היום לתדריכי ראשון ורביעי (עדכון פרומפט המשימות המתוזמנות, באישורו).
 8. שיפור המאמן: איכות ההכנה, הליווי והמעקב בתדריכים השבועיים, ודיוק ההנחיות.
