@@ -1,0 +1,63 @@
+// Journey — small UI helpers: escaping, bottom sheet, toast, formatting.
+export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+export const $ = (sel, root = document) => root.querySelector(sel);
+export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+export const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+export const iso = (d = new Date()) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+export const shiftDay = (s, n) => { const d = new Date(s + 'T12:00:00'); d.setDate(d.getDate() + n); return iso(d); };
+export const daysBetween = (a, b) => Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 86400000);
+export const fmtDay = (s, opts = { weekday: 'long', day: 'numeric', month: 'numeric' }) => {
+  const t = iso();
+  if (s === t) return 'היום';
+  if (s === shiftDay(t, -1)) return 'אתמול';
+  return new Intl.DateTimeFormat('he-IL', opts).format(new Date(s + 'T12:00:00'));
+};
+export const fmtNum = (n, d = 0) => n == null || Number.isNaN(n) ? '—' : Number(n).toLocaleString('he-IL', { maximumFractionDigits: d, minimumFractionDigits: d });
+export const hourNow = () => new Date().getHours();
+
+// Bottom sheet
+export function sheet(html, { onClose } = {}) {
+  const back = document.createElement('div');
+  back.className = 'sheet-back';
+  back.innerHTML = `<div class="sheet" role="dialog" aria-modal="true"><div class="sheet-grip"></div><button class="sheet-x" aria-label="סגירה">×</button><div class="sheet-body">${html}</div></div>`;
+  document.body.append(back);
+  requestAnimationFrame(() => back.classList.add('open'));
+  const close = () => {
+    back.classList.remove('open');
+    setTimeout(() => back.remove(), reduced() ? 0 : 260);
+    onClose?.();
+    setTimeout(() => document.dispatchEvent(new Event('sheet-closed')), reduced() ? 0 : 270);
+  };
+  back.addEventListener('click', e => { if (e.target === back) close(); });
+  back.querySelector('.sheet-x').addEventListener('click', close);
+  return { el: back.querySelector('.sheet-body'), close };
+}
+
+let toastTimer;
+export function toast(text, bad) {
+  let t = $('#toast');
+  if (!t) { t = document.createElement('div'); t.id = 'toast'; t.setAttribute('role', 'status'); document.body.append(t); }
+  t.textContent = text; t.className = 'toast show' + (bad ? ' bad' : '');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2400);
+}
+
+// Simple SVG line chart. points: [{x: iso, y: number}], goal: optional y.
+export function lineChart(points, { goal, h = 140, unit = '', digits = 1 } = {}) {
+  if (!points.length) return `<div class="chart-empty">עוד אין מספיק נתונים לגרף</div>`;
+  const w = 320, pad = 18;
+  const ys = points.map(p => p.y).concat(goal != null ? [goal] : []);
+  let min = Math.min(...ys), max = Math.max(...ys);
+  if (max - min < 1) { max += 0.5; min -= 0.5; }
+  const x0 = points[0].x, span = Math.max(1, daysBetween(x0, points[points.length - 1].x));
+  const X = (s) => pad + (w - 2 * pad) * (points.length === 1 ? 0.5 : daysBetween(x0, s) / span);
+  const Y = (v) => pad + (h - 2 * pad) * (1 - (v - min) / (max - min));
+  const d = points.map((p, i) => `${i ? 'L' : 'M'}${X(p.x).toFixed(1)} ${Y(p.y).toFixed(1)}`).join(' ');
+  const last = points[points.length - 1];
+  return `<svg class="chart" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="גרף">
+    ${goal != null ? `<line x1="${pad}" x2="${w - pad}" y1="${Y(goal)}" y2="${Y(goal)}" class="chart-goal"/><text x="${pad}" y="${Y(goal) - 5}" class="chart-lbl">יעד ${fmtNum(goal, digits)}${unit}</text>` : ''}
+    <path d="${d}" class="chart-line" pathLength="1"/>
+    ${points.map(p => `<circle cx="${X(p.x)}" cy="${Y(p.y)}" r="3" class="chart-dot"/>`).join('')}
+    <text x="${X(last.x)}" y="${Y(last.y) - 9}" class="chart-lbl strong" text-anchor="middle">${fmtNum(last.y, digits)}</text>
+  </svg>`;
+}

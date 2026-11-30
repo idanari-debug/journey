@@ -1,0 +1,182 @@
+// Journey — deterministic calculation engine. Every number that drives a decision comes from here, not from AI.
+import { store, logFor, mealsFor } from './data.js';
+import { iso, shiftDay, daysBetween } from './ui.js';
+
+export const REGIONS = [
+  { key: 'coast', name: 'החוף', from: 0, img: 'assets/world/1-coast.jpg' },
+  { key: 'hills', name: 'הגבעות', from: 4, img: 'assets/world/2-hills.jpg' },
+  { key: 'crater', name: 'המכתש', from: 8, img: 'assets/world/3-crater.jpg' },
+  { key: 'summit', name: 'הפסגה', from: 12, img: 'assets/world/4-summit.jpg' }
+];
+export const STATIONS = 12;
+const W = { waist: 0.40, belly: 0.25, weight: 0.20, bf: 0.15 };
+
+export const goals = () => {
+  const g = store.settings?.goals || {};
+  return {
+    start: g.start || { date: '2026-01-01', weight: 80, waist: 90, belly: 95 },
+    goal: g.goal || { waist: 80, belly: 85, weight_lo: 70, weight_hi: 75, bf: 15 },
+    weighDays: g.weigh_days || [0, 3, 5]
+  };
+};
+export const targets = () => ({ kcal_lo: 2200, kcal_hi: 2400, protein_lo: 140, protein_hi: 170, steps: 9000, sleep_h: 7.5, ...(store.settings?.targets || {}) });
+const height = () => Number(store.settings?.height_cm) || 175;
+
+export function sleepHours(start, end) {
+  if (!start || !end) return null;
+  const [a, b] = [start, end].map(t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; });
+  let d = b - a; if (d <= 0) d += 1440;
+  return Math.round(d / 6) / 10;
+}
+
+// Weekly measurements: takes on the same date are averaged.
+export function weekly() {
+  const by = new Map();
+  for (const m of store.measurements) {
+    const e = by.get(m.measured_on) || { date: m.measured_on, n: 0, waist: [], belly: [], neck: [], weight: [], energy: null };
+    if (m.waist_cm != null) e.waist.push(m.waist_cm);
+    if (m.lower_belly_cm != null) e.belly.push(m.lower_belly_cm);
+    if (m.neck_cm != null) e.neck.push(m.neck_cm);
+    if (m.weight_kg != null) e.weight.push(m.weight_kg);
+    if (m.energy != null) e.energy = m.energy;
+    by.set(m.measured_on, e);
+  }
+  const avg = (a) => a.length ? a.reduce((s, v) => s + v, 0) / a.length : null;
+  return [...by.values()].sort((a, b) => a.date.localeCompare(b.date))
+    .map(e => ({ date: e.date, waist: avg(e.waist), belly: avg(e.belly), neck: avg(e.neck), weight: avg(e.weight), energy: e.energy }));
+}
+
+// All known weights by day (daily log weights + measurement weights).
+export function weights() {
+  const map = new Map();
+  for (const w of weekly()) if (w.weight != null) map.set(w.date, w.weight);
+  for (const l of store.logs) if (l.weight_kg != null) map.set(l.day, l.weight_kg);
+  return [...map.entries()].map(([x, y]) => ({ x, y })).sort((a, b) => a.x.localeCompare(b.x));
+}
+export function weightTrend(day = iso()) {
+  const ws = weights().filter(p => p.x <= day && daysBetween(p.x, day) < 7);
+  if (ws.length) return ws.reduce((s, p) => s + p.y, 0) / ws.length;
+  const all = weights().filter(p => p.x <= day);
+  return all.length ? all[all.length - 1].y : null;
+}
+export function trendSeries() {
+  const ws = weights(); if (!ws.length) return [];
+  const out = [];
+  for (let d = ws[0].x; d <= iso(); d = shiftDay(d, 1)) {
+    if (ws.some(p => p.x === d)) out.push({ x: d, y: Math.round(weightTrend(d) * 10) / 10 });
+  }
+  return out;
+}
+
+export function navyBF(waist, neck) {
+  if (!waist || !neck || waist <= neck) return null;
+  return 495 / (1.0324 - 0.19077 * Math.log10(waist - neck) + 0.15456 * Math.log10(height())) - 450;
+}
+
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+
+// Journey Index v2: position is moved ONLY by measured change in the body.
+export function journeyIndex() {
+  const { start, goal } = goals();
+  const wk = weekly();
+  const recent = wk.slice(-2);
+  const sm = (k) => { const v = recent.map(r => r[k]).filter(x => x != null); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : null; };
+  const waist = sm('waist'), belly = sm('belly');
+  const comps = {};
+  if (waist != null) comps.waist = { raw: (start.waist - waist) / (start.waist - goal.waist), value: waist, label: 'מותניים', unit: 'ס״מ', from: start.waist, to: goal.waist };
+  if (belly != null) comps.belly = { raw: (start.belly - belly) / (start.belly - goal.belly), value: belly, label: 'בטן תחתונה', unit: 'ס״מ', from: start.belly, to: goal.belly };
+  const wt = weightTrend();
+  let capped = false;
+  if (wt != null) {
+    const mid = (goal.weight_lo + goal.weight_hi) / 2;
+    const weeks = Math.max(1, daysBetween(start.date, iso()) / 7);
+    const allowed = weeks * 0.01 * start.weight;
+    const loss = start.weight - wt;
+    capped = loss > allowed;
+    comps.weight = { raw: Math.min(loss, allowed) / (start.weight - mid), value: wt, label: 'מגמת משקל', unit: 'ק״ג', from: start.weight, to: mid, capped };
+  }
+  const withNeck = wk.filter(w => w.neck != null && w.waist != null);
+  if (withNeck.length >= 2) {
+    const bf0 = navyBF(withNeck[0].waist, withNeck[0].neck);
+    const last = withNeck[withNeck.length - 1];
+    const bf = navyBF(waist ?? last.waist, last.neck);
+    if (bf0 != null && bf != null && bf0 > goal.bf) comps.bf = { raw: (bf0 - bf) / (bf0 - goal.bf), value: bf, label: 'אחוז שומן משוער', unit: '%', from: bf0, to: goal.bf, estimate: true };
+  }
+  const keys = Object.keys(comps);
+  const wsum = keys.reduce((s, k) => s + W[k], 0) || 1;
+  let idx = 0;
+  for (const k of keys) { comps[k].weight = W[k] / wsum; comps[k].progress = clamp(comps[k].raw); idx += comps[k].progress * comps[k].weight; }
+  const index = Math.round(idx * 1000) / 10;
+  const station = Math.min(STATIONS, Math.floor(index * STATIONS / 100 + 1e-9));
+  const regionIdx = station >= 12 ? 3 : station >= 8 ? 2 : station >= 4 ? 1 : 0;
+  const nextStationAt = station >= STATIONS ? 100 : Math.ceil((station + 1) * 100 / STATIONS * 10) / 10;
+  return { index, station, regionIdx, region: REGIONS[regionIdx], comps, capped, nextStationAt, measuredWeeks: wk.length };
+}
+
+// Daily supplies: what is known about a day, mostly derived.
+export function daySupplies(day = iso()) {
+  const l = logFor(day) || {};
+  const ms = mealsFor(day);
+  const t = targets();
+  const sum = (k) => ms.reduce((s, m) => s + (m[k] || 0), 0);
+  const sleep = l.sleep_start && l.sleep_end ? sleepHours(l.sleep_start, l.sleep_end) : l.sleep_h;
+  const trainedToday = l.trained === true || store.workouts.some(w => w.day === day);
+  return {
+    steps: { v: l.steps ?? null, goal: t.steps, p: l.steps != null ? clamp(l.steps / t.steps) : 0 },
+    sleep: { v: sleep ?? null, goal: t.sleep_h, p: sleep != null ? clamp(sleep / t.sleep_h) : 0 },
+    protein: { v: ms.length ? sum('protein') : null, goal: t.protein_lo, p: ms.length ? clamp(sum('protein') / t.protein_lo) : 0 },
+    kcal: { v: ms.length ? sum('kcal') : null, lo: ms.length ? sum('kcal_low') || sum('kcal') : null, hi: ms.length ? sum('kcal_high') || sum('kcal') : null, goal: t.kcal_hi, p: ms.length ? clamp(sum('kcal') / t.kcal_hi) : 0 },
+    train: { v: l.rest_day ? 'rest' : trainedToday ? true : l.trained === false ? false : null, p: (l.rest_day || trainedToday) ? 1 : 0 },
+    meals: ms.length, creatine: l.creatine ?? null, weight: l.weight_kg ?? null, log: l
+  };
+}
+
+// Quality of the road over the last 7 days. Affects forecast and briefing, never position.
+export function roadQuality(day = iso()) {
+  const t = targets(); const days = [...Array(7)].map((_, i) => shiftDay(day, -i));
+  const sup = days.map(d => daySupplies(d));
+  const avg = (a) => a.length ? a.reduce((s, v) => s + v, 0) / a.length : null;
+  const steps = avg(sup.map(s => s.steps.v).filter(v => v != null));
+  const sleep = avg(sup.map(s => s.sleep.v).filter(v => v != null));
+  const mealDays = sup.filter(s => s.meals >= 2);
+  const protDays = mealDays.filter(s => s.protein.v >= t.protein_lo).length;
+  const trainings = sup.filter(s => s.train.v === true).length;
+  return {
+    logged: { v: mealDays.length, of: 7, label: 'ימים עם ארוחות מתועדות' },
+    protein: { v: protDays, of: mealDays.length, label: 'ימים ביעד החלבון' },
+    steps: { v: steps, goal: t.steps, label: 'ממוצע צעדים' },
+    sleep: { v: sleep, goal: t.sleep_h, label: 'ממוצע שינה' },
+    training: { v: trainings, goal: 3, label: 'אימונים השבוע' }
+  };
+}
+
+// Health guards (from the research): they slow the coach down, they never push harder.
+export function guards() {
+  const out = [];
+  const now = weightTrend(), weekAgo = weightTrend(shiftDay(iso(), -7));
+  if (now != null && weekAgo != null && weekAgo - now > 0.01 * weekAgo) out.push({ level: 'warn', text: 'ירידה של יותר מ-1% ממשקל הגוף בשבוע. מה שמעבר לקצב הבריא לא נספר במסלול, והמאמן יוסיף אוכל.' });
+  const t = targets(); const w = now || goals().start.weight;
+  const last7 = [...Array(7)].map((_, i) => daySupplies(shiftDay(iso(), -i))).filter(s => s.meals >= 2);
+  const low = last7.filter(s => s.protein.v < 1.6 * w).length;
+  if (last7.length >= 4 && low >= 4) out.push({ level: 'warn', text: `חלבון מתחת ל-${Math.round(1.6 * w)} גרם (1.6 לכל ק״ג) ברוב הימים השבוע. זה הגבול ששומר על השריר בחיטוב.` });
+  const en = weekly().map(x => x.energy).filter(v => v != null).slice(-2);
+  if (en.length === 2 && en.every(v => v <= 2)) out.push({ level: 'warn', text: 'אנרגיה נמוכה שבועיים ברצף. השבוע הבא יהיה קל יותר.' });
+  return out;
+}
+
+// Forecast from the waist slope (linear fit over weekly measurements).
+export function forecast() {
+  const wk = weekly().filter(w => w.waist != null);
+  if (wk.length < 3) return null;
+  const x0 = wk[0].date;
+  const pts = wk.map(w => [daysBetween(x0, w.date), w.waist]);
+  const n = pts.length, sx = pts.reduce((s, p) => s + p[0], 0), sy = pts.reduce((s, p) => s + p[1], 0);
+  const sxx = pts.reduce((s, p) => s + p[0] * p[0], 0), sxy = pts.reduce((s, p) => s + p[0] * p[1], 0);
+  const slope = (n * sxy - sx * sy) / (n * sxx - sx * sx);
+  if (!(slope < 0)) return { slopeWeek: slope * 7, eta: null };
+  const last = pts[pts.length - 1];
+  const daysLeft = (last[1] - goals().goal.waist) / -slope;
+  return { slopeWeek: slope * 7, eta: shiftDay(wk[wk.length - 1].date, Math.round(daysLeft)) };
+}
+
+export function lastMeasureDate() { const w = weekly(); return w.length ? w[w.length - 1].date : null; }
