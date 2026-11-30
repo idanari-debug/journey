@@ -50,7 +50,7 @@ async function dueFor(userId: string, L: ReturnType<typeof local>) {
     db.from('measurements').select('measured_on').eq('user_id', userId).order('measured_on', { ascending: false }).limit(1),
     db.from('workouts').select('kind').eq('user_id', userId).eq('day', L.day)
   ]);
-  const goals = st?.goals || {}, T = { kcal_lo: 2200, kcal_hi: 2400, protein_lo: 160, ...(st?.targets || {}) };
+  const goals = st?.goals || {}, T = { kcal_lo: 2200, kcal_hi: 2400, protein_lo: 140, ...(st?.targets || {}) };
   const meals = (ms || []).filter(m => dayOf(m.eaten_at) === L.day);
   const kcal = meals.reduce((s, m) => s + Number(m.kcal || 0), 0), prot = meals.reduce((s, m) => s + Number(m.protein || 0), 0);
   const weighDays: number[] = goals.weigh_days || [0, 3, 5];
