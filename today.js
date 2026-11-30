@@ -271,6 +271,7 @@ function briefHtml(b) {
   const list = (a) => Array.isArray(a) && a.length ? `<ul>${a.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
   return `<div class="brief-body">
     ${c.summary ? `<p>${esc(c.summary)}</p>` : ''}
+    ${c.insights ? `<h4>תובנות מהנתונים שלך</h4>${list(c.insights)}` : ''}
     ${c.kcal ? `<div class="brief-targets"><div><span class="num">${esc(c.kcal)}</span><small>קק״ל ביום</small></div><div><span class="num">${esc(c.protein || '')}</span><small>ג׳ חלבון</small></div></div>` : ''}
     ${c.training ? `<h4>המלצות אימון לשבוע</h4>${list(c.training)}` : ''}
     ${c.focus ? `<h4>הדגש של השבוע</h4><p>${esc(c.focus)}</p>` : ''}

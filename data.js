@@ -3,6 +3,7 @@ import { sb } from './auth.js';
 import { iso, shiftDay } from './ui.js';
 
 export const store = {
+  calc: null,
   userId: null, settings: null, logs: [], measurements: [], meals: [], fixedMeals: [],
   workouts: [], notes: [], briefings: [], photos: [], loaded: false
 };
@@ -36,11 +37,20 @@ export async function loadAll(userId) {
   store.meals = ml.data.map(m => ({ ...m, kcal: num(m.kcal), protein: num(m.protein), carbs: num(m.carbs), fat: num(m.fat), kcal_low: num(m.kcal_low), kcal_high: num(m.kcal_high) }));
   store.fixedMeals = fx.data.map(m => ({ ...m, kcal: num(m.kcal), protein: num(m.protein), carbs: num(m.carbs), fat: num(m.fat) }));
   store.workouts = wk.data; store.notes = nt.data; store.briefings = br.data; store.photos = ph.data;
+  loadCalc();
   store.loaded = true;
   emit();
 }
 
 const num = (v) => v == null ? null : Number(v);
+
+// The single calculation engine lives in the database (journey_calc). Failure here never blocks the app.
+export async function loadCalc() {
+  try {
+    const { data, error } = await sb.rpc('journey_calc');
+    if (!error && data) { store.calc = data; emit(); }
+  } catch {}
+}
 function normLog(r) { return { ...r, sleep_h: num(r.sleep_h), weight_kg: num(r.weight_kg) }; }
 
 export const logFor = (day) => store.logs.find(l => l.day === day) || null;
@@ -107,7 +117,7 @@ export async function addMeasurement(m) {
   store.measurements = store.measurements.filter(x => !(x.measured_on === data.measured_on && x.take === data.take));
   store.measurements.push({ ...data, waist_cm: num(data.waist_cm), lower_belly_cm: num(data.lower_belly_cm), neck_cm: num(data.neck_cm), weight_kg: num(data.weight_kg) });
   store.measurements.sort((a, b) => a.measured_on.localeCompare(b.measured_on) || a.take - b.take);
-  emit(); return data;
+  emit(); loadCalc(); return data;
 }
 export async function addWorkout(w) {
   const { data, error } = await sb.from('workouts').insert({ ...w, user_id: store.userId }).select().single();

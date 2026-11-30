@@ -50,8 +50,10 @@ export function renderRoute(view, { embedded = false } = {}) {
     <section class="card">
       <div class="card-h"><h2>כיול אישי</h2><span class="muted small">צריכה מול מגמת משקל</span></div>
       ${cal.ready ? `<div class="macro4 three"><div><b class="num">${fmtNum(cal.maintenance)}</b><small>שמירה משוערת</small></div><div><b class="num">${fmtNum(cal.intake)}</b><small>צריכה ממוצעת</small></div><div><b class="num">${fmtNum(cal.weeklyRate, 2)}</b><small>ק״ג בשבוע</small></div></div>
-        <p class="muted small">ההערכה של הארוחות לא צריכה להיות מושלמת: אם היא עקבית, המשקל מכייל אותה. המאמן קובע את היעד מהמספר הזה.</p>`
-      : `<p class="muted small">הכיול נבנה מ-7 ימים מלאים לפחות (יום שאישרת בו שהכול רשום) ומשקל. יש כרגע <span class="num">${cal.loggedDays}</span>. עד אז היעד הוא <span class="num">${T.kcal_lo}–${T.kcal_hi}</span> קק״ל לפי נוסחה.</p>`}
+        <p class="muted small">ביטחון בחישוב: <b>${esc(cal.confidence.label)}</b> · <span class="num">${cal.loggedDays}</span> ימים שלמים · <span class="num">${cal.weighins}</span> שקילות ב־21 הימים האחרונים${cal.excluded ? ` · <span class="num">${cal.excluded}</span> שקילות חריגות לא נכללו` : ''}.${cal.confidence.w < 1 ? ` כל עוד הביטחון לא מלא, השמירה משלבת את המדידה שלך (<span class="num">${fmtNum(cal.measured)}</span>) עם הערכה לפי נוסחה (<span class="num">${fmtNum(cal.prior)}</span>), וככל שמצטברים נתונים המדידה שלך מכריעה.` : ''}</p>
+        <p class="muted small">ההערכה של הארוחות לא צריכה להיות מושלמת: אם היא עקבית, המשקל מכייל אותה. המאמן קובע את היעד מאותו חישוב בדיוק, ומשנה אותו בהדרגה.</p>
+        `
+      : `<p class="muted small">${cal.offline ? 'הכיול נטען מהשרת ויופיע כשיש חיבור.' : `הכיול נבנה מ־7 ימים מלאים לפחות (יום שאישרת בו שהכול רשום) ושקילות לאורך 10 ימים לפחות. יש כרגע <span class="num">${cal.loggedDays}</span> ימים מלאים.`} עד אז היעד הוא <span class="num">${T.kcal_lo}–${T.kcal_hi}</span> קק״ל.</p>`}
     </section>
 
     ${st.lifts.length ? `<section class="card"><div class="card-h"><h2>כוח</h2><span class="muted small">אומדן חזרה אחת מקסימלית, ק״ג</span></div>
