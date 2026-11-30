@@ -7,15 +7,17 @@ import { esc, iso, shiftDay, fmtNum, toast } from './ui.js';
 const nowMin = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
 
 // Which day (if any) still needs the "did you log everything" answer, as seen from the day on screen.
+// Today: from 21:00. A past day on screen: always, so any day can be completed later.
 function closeTarget(day) {
   const today = iso(), m = nowMin();
-  if (day === today) {
-    if (m >= 21 * 60) return today;
-    const y = shiftDay(today, -1);
-    if (m < 14 * 60 && logFor(y)?.day_complete == null && mealsFor(y).length) return y;
-    return null;
-  }
-  return mealsFor(day).length ? day : null;
+  if (day === today) return m >= 21 * 60 ? today : null;
+  return (mealsFor(day).length || logFor(day)) ? day : null;
+}
+// Yesterday stays open for the whole next day (until midnight), with or without meals logged,
+// because some days there is no time to log everything before midnight.
+function yesterdayOpen() {
+  const y = shiftDay(iso(), -1), l = logFor(y);
+  return l?.day_complete == null && (mealsFor(y).length > 0 || !!l) ? y : null;
 }
 
 function closeHtml(target, day) {
@@ -26,7 +28,7 @@ function closeHtml(target, day) {
   }
   return `<div class="close-q" data-close-day="${target}">
     <h3>רשמת הכול ${label}?</h3>
-    <p class="muted small">${n ? `<span class="num">${n}</span> ${n === 1 ? 'פריט רשום' : 'פריטים רשומים'}. ` : ''}רק ימים מלאים נכנסים לכיול, כדי שהמאמן לא יחשוב שאתה אוכל פחות ממה שאתה אוכל.</p>
+    <p class="muted small">${n ? `<span class="num">${n}</span> ${n === 1 ? 'פריט רשום' : 'פריטים רשומים'}. ` : 'עוד לא נרשם אוכל. '}${label === 'אתמול' ? 'אפשר להשלים את מה שחסר ולסגור עד סוף היום. ' : ''}רק ימים מלאים נכנסים לכיול, כדי שהמאמן לא יחשוב שאתה אוכל פחות ממה שאתה אוכל.</p>
     <div class="close-btns">
       <button class="btn" data-close="yes">כן, הכול רשום</button>
       <button class="btn ghost" data-close="add">חסר משהו</button>
@@ -36,6 +38,12 @@ function closeHtml(target, day) {
 }
 
 export function eveningHtml(day) {
+  const y = day === iso() ? yesterdayOpen() : null;
+  const yCard = y ? `<section class="card evening slim" id="close-yesterday">${closeHtml(y, day)}</section>` : '';
+  return yCard + todayEvening(day);
+}
+
+function todayEvening(day) {
   const today = iso(), m = nowMin();
   const showPlan = day === today && m >= 18 * 60 + 30;
   const target = closeTarget(day);
@@ -75,8 +83,7 @@ export function bindEvening(view, day, { openMeals, openTrain, rerender }) {
   view.querySelector('[data-ev="food"]')?.addEventListener('click', () => openMeals(day));
   view.querySelector('[data-ev="train"]')?.addEventListener('click', () => openTrain(day));
   view.querySelector('[data-ev="creatine"]')?.addEventListener('click', () => { patchLog(day, { creatine: true }); toast('קריאטין נרשם ✓'); });
-  const q = view.querySelector('[data-close-day]');
-  if (q) {
+  view.querySelectorAll('[data-close-day]').forEach(q => {
     const target = q.dataset.closeDay;
     q.querySelectorAll('[data-close]').forEach(b => b.onclick = () => {
       const v = b.dataset.close;
@@ -85,7 +92,7 @@ export function bindEvening(view, day, { openMeals, openTrain, rerender }) {
       toast(v === 'yes' ? 'יום מלא. נכנס לכיול ✓' : 'נרשם כיום חלקי. הכיול ידלג עליו');
       rerender();
     });
-  }
-  view.querySelector('[data-close-reset]')?.addEventListener('click', (e) => { patchLog(e.target.dataset.closeReset, { day_complete: null }); rerender(); });
+  });
+  view.querySelectorAll('[data-close-reset]').forEach(b => b.addEventListener('click', (e) => { patchLog(e.target.dataset.closeReset, { day_complete: null }); rerender(); }));
 }
 

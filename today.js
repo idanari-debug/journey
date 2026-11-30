@@ -1,6 +1,6 @@
 // Journey — "היום": opens in the world, supplies fill themselves, one "next thing" at a time.
 import { store, patchLog, logFor, mealsFor, addNote, addWorkout } from './data.js';
-import { journeyIndex, daySupplies, goals, targets, sleepHours, lastMeasureDate, REGIONS } from './engine.js';
+import { journeyIndex, daySupplies, goals, targets, sleepHours, lastMeasureDate, REGIONS, isCompleteDay } from './engine.js';
 import { esc, iso, shiftDay, daysBetween, fmtDay, fmtNum, hourNow, sheet, toast, reduced } from './ui.js';
 import { openMeals, mealsHtml, slotOf } from './meals.js';
 import { openMeasure } from './measure.js';
@@ -36,7 +36,8 @@ export function renderToday(view, { go }) {
     <button class="status-strip" data-hero aria-label="המסע שלי">
       <span class="ss-img"><img src="${region.img}" alt=""></span>
       <span class="ss-main"><span class="ss-region">${esc(region.name)} · תחנה <span class="num">${J.station}</span> מתוך <span class="num">12</span></span>
-        <span class="trail" aria-hidden="true">${[...Array(12)].map((_, i) => `<i class="${i < J.station ? 'done' : i === J.station ? 'here' : ''}"></i>`).join('')}</span></span>
+        <span class="trail" aria-hidden="true">${[...Array(12)].map((_, i) => `<i class="${i < J.station ? 'done' : i === J.station ? 'here' : ''}"></i>`).join('')}</span>
+        <span class="ss-foot ${isCompleteDay(today) ? 'on' : ''}"><i></i>${isCompleteDay(today) ? 'היום השאיר עקבה על הדרך' : 'יום שנסגר כשלם משאיר עקבה על הדרך'}</span></span>
       <span class="ss-idx"><b class="num">${fmtNum(J.index, 1)}</b><small>מדד</small></span>
       <svg class="ss-go" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg>
     </button>
