@@ -154,7 +154,7 @@ function boardHtml(d, S) {
   const wml = Number(l.water_ml) || 0, bml = Number(t.bottle_ml) || 750, wgoal = Math.round((Number(t.water_l) || 3) * 1000);
   tiles.push({ k: 'water', o: { title: 'מים', value: `<span class="num">${fmtNum(wml / 1000, 1)}</span><small> / ${fmtNum(wgoal / 1000, 1)} ל׳</small>`,
     status: wml >= wgoal ? 'ביעד' : `לחיצה = עוד בקבוק (<span class="num">${fmtNum(bml / 1000, 2)}</span> ל׳)`,
-    state: wml >= wgoal ? 'done' : 'auto', p: wml / wgoal } });
+    state: wml >= wgoal ? 'done' : (isToday && h < 18 ? 'auto' : 'todo'), p: wml / wgoal } });
   tiles.push({ k: 'creatine', o: l.creatine === true
     ? { title: 'קריאטין', value: 'לקחתי', status: '5 גרם', state: 'done' }
     : { title: 'קריאטין', value: 'עוד לא', status: 'לחיצה אחת לסימון', state: 'todo' } });
@@ -162,7 +162,7 @@ function boardHtml(d, S) {
     tiles.push({ k: 'weight', o: l.weight_kg != null
       ? { title: 'שקילה', value: `<span class="num">${fmtNum(l.weight_kg, 1)}</span> ק״ג`, status: 'נרשם', state: 'done' }
       : { title: 'שקילה', value: 'יום שקילה', status: 'בבוקר, לפני אוכל', state: isToday && h < 12 ? 'todo' : 'auto' } });
-  const tasks = tiles.filter(x => ['sleep', 'train', 'creatine', 'weight', 'measure'].includes(x.k));
+  const tasks = tiles.filter(x => ['sleep', 'water', 'train', 'creatine', 'weight', 'measure'].includes(x.k));
   const done = tasks.filter(x => x.o.state === 'done').length;
   return `<section class="card board">
     <div class="card-h"><h2>${isToday ? 'היום שלך' : 'היום הזה'}</h2><span class="board-count"><span class="num">${done}/${tasks.length}</span> סגור</span></div>
