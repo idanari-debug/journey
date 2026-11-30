@@ -50,7 +50,7 @@ async function dueFor(userId: string, L: ReturnType<typeof local>) {
     db.from('meals').select('kcal,protein,eaten_at').eq('user_id', userId).gte('eaten_at', new Date(Date.now() - 48 * 3600e3).toISOString()),
     db.from('measurements').select('measured_on').eq('user_id', userId).order('measured_on', { ascending: false }).limit(1),
     db.from('workouts').select('kind').eq('user_id', userId).eq('day', L.day),
-    db.from('daily_logs').select('day_complete').eq('user_id', userId).eq('day', Y).maybeSingle()
+    db.from('daily_logs').select('day_complete,steps').eq('user_id', userId).eq('day', Y).maybeSingle()
   ]);
   const goals = st?.goals || {}, T = { kcal_lo: 2200, kcal_hi: 2400, protein_lo: 140, ...(st?.targets || {}) };
   const meals = (ms || []).filter(m => dayOf(m.eaten_at) === L.day);
@@ -65,6 +65,9 @@ async function dueFor(userId: string, L: ReturnType<typeof local>) {
   const yMeals = (ms || []).filter(m => dayOf(m.eaten_at) === Y).length;
   if (L.min >= at(9) && L.min < at(12) && ylog?.day_complete == null && (yMeals || ylog))
     out.push({ slot: 'close_y', title: 'אתמול עוד פתוח', body: yMeals ? `נרשמו אתמול ${yMeals} ארוחות. רשמת הכול? אפשר לסגור עד חצות.` : 'אתמול לא נסגר. אפשר להשלים ולסגור עד חצות.', url: '#close' });
+  // Watchdog: yesterday's phone data never arrived (the shortcut normally fills it on the first WhatsApp open).
+  if (L.min >= at(10) && L.min < at(11) && ylog?.steps == null)
+    out.push({ slot: 'sync_y', title: 'נתוני אתמול לא הגיעו', body: 'הצעדים והאימון של אתמול לא נקלטו מהאייפון. פתיחה של וואטסאפ, או הרצה של "ג׳רני אתמול", משלימה אותם.', url: '#today' });
   if (L.min >= at(9) && L.min < at(12) && (!last || daysBetween(last, L.day) >= 7) && (L.dow === 0 || (last && daysBetween(last, L.day) >= 8)))
     out.push({ slot: 'measure', title: 'המדידה השבועית', body: 'דקה אחת עם מטר: מותניים ובטן תחתונה. זה מה שמזיז אותך במסלול.', url: '#measure' });
 
