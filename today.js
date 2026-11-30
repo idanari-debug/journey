@@ -7,6 +7,7 @@ import { openMeasure } from './measure.js';
 import { openTraining } from './training.js';
 import { eveningHtml, bindEvening } from './evening.js';
 import { pushState, enablePush } from './push.js';
+import { summaryHtml, weekRowHtml, bindDaily } from './daily.js';
 
 let day = iso();
 
@@ -40,6 +41,8 @@ export function renderToday(view, { go }) {
       <svg class="ss-go" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg>
     </button>
 
+    ${sumHtml(day, today)}
+
     ${eveningHtml(day)}
 
     <div class="quick-actions">
@@ -59,7 +62,9 @@ export function renderToday(view, { go }) {
     <section class="card brief">
       <div class="card-h"><h2>תדריך השבוע</h2><button class="chip-btn" data-note>הערה למאמן</button></div>
       ${brief ? briefHtml(brief) : `<p class="muted small">התדריך הראשון יגיע ביום ראשון בבוקר: יעדי קלוריות וחלבון, תוכנית אימונים, דגש אחד וטיפים. עד אז היעדים הם <span class="num">${targets().kcal_lo}–${targets().kcal_hi}</span> קק״ל ו-<span class="num">${targets().protein_lo}</span>+ ג׳ חלבון ביום.</p>`}
-    </section>`;
+    </section>
+
+    ${weekRowHtml(day)}`;
 
   view.querySelector('[data-prev]').onclick = () => { day = shiftDay(day, -1); renderToday(view, { go }); };
   view.querySelector('[data-next]').onclick = () => { if (day < today) { day = shiftDay(day, 1); renderToday(view, { go }); } };
@@ -80,6 +85,7 @@ export function renderToday(view, { go }) {
   view.querySelector('[data-qa="train"]').onclick = () => openTrainingFor(day);
   view.querySelector('[data-qa="note"]').onclick = openNote;
   bindEvening(view, day, { openMeals, openTrain: openTrainingFor, rerender: () => renderToday(view, { go }) });
+  bindDaily(view, { openDay: (d) => { day = d; renderToday(view, { go }); window.scrollTo(0, 0); } });
   pushNudge(view);
 }
 
@@ -100,6 +106,13 @@ async function pushNudge(view) {
   };
 }
 
+// Daily summary: the viewed day when looking back; on today, yesterday's summary from midnight until 08:30.
+function sumHtml(d, today) {
+  if (d !== today) return summaryHtml(d, { title: 'סיכום היום' });
+  const n = new Date(), m = n.getHours() * 60 + n.getMinutes();
+  if (m < 8 * 60 + 30) return summaryHtml(shiftDay(today, -1), { title: 'סיכום אתמול' });
+  return '';
+}
 function greeting() { const h = hourNow(); return h < 5 ? 'לילה טוב' : h < 12 ? 'בוקר טוב' : h < 17 ? 'צהריים טובים' : h < 21 ? 'ערב טוב' : 'לילה טוב'; }
 
 // ---------- the day board: every daily task visible, one tap each ----------
@@ -154,7 +167,7 @@ function boardHtml(d, S) {
   const wml = Number(l.water_ml) || 0, bml = Number(t.bottle_ml) || 750, wgoal = Math.round((Number(t.water_l) || 3) * 1000);
   tiles.push({ k: 'water', o: { title: 'מים', value: `<span class="num">${fmtNum(wml / 1000, 1)}</span><small> / ${fmtNum(wgoal / 1000, 1)} ל׳</small>`,
     status: wml >= wgoal ? 'ביעד' : `לחיצה = עוד בקבוק (<span class="num">${fmtNum(bml / 1000, 2)}</span> ל׳)`,
-    state: wml >= wgoal ? 'done' : (isToday && h < 18 ? 'auto' : 'todo'), p: wml / wgoal } });
+    state: wml >= wgoal ? 'done' : (isToday && h < 23 ? 'auto' : 'todo'), p: wml / wgoal } });
   tiles.push({ k: 'creatine', o: l.creatine === true
     ? { title: 'קריאטין', value: 'לקחתי', status: '5 גרם', state: 'done' }
     : { title: 'קריאטין', value: 'עוד לא', status: 'לחיצה אחת לסימון', state: 'todo' } });

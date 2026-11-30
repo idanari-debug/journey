@@ -279,3 +279,70 @@ export function eveningPlan(day = iso()) {
   else state = 'room';
   return { state, kcal, prot, roomLo, roomHi, needP, pick: pk, steps: S.steps.v, stepsGoal: t.steps, train: S.train.v, creatine: S.creatine === true, meals: S.meals };
 }
+
+// ---------- daily score: the quality of the road for one day (habits only, never the body) ----------
+// Nutrition is the gate: a day that was not closed as complete gets no score ("partial"), so the score never lies.
+// Every component gives partial credit 0..1; a component without data is left out and the weights re-normalize.
+export const SCORE_W = { protein: 25, kcal: 20, sleep: 15, train: 15, steps: 15, water: 10 };
+export const SCORE_LABEL = { protein: 'חלבון', kcal: 'קלוריות', sleep: 'שינה', train: 'אימון או מנוחה', steps: 'צעדים', water: 'מים' };
+const WATER_FROM = '2026-12-01'; // first full day of water tracking; before it, no water data is "missing", not zero
+const r1 = (n) => Math.round(n * 10) / 10;
+// Credit rises from 0 at the floor to full at the goal, so a real shortfall costs real points.
+const ramp = (v, floor, goal) => clamp((v - floor) / (goal - floor));
+
+export function dayScore(day) {
+  const t = targets(), S = daySupplies(day), l = S.log || {};
+  const complete = isCompleteDay(day);
+  const c = {};
+  if (complete && S.protein.v != null) c.protein = { s: ramp(S.protein.v, t.protein_lo * 0.5, t.protein_lo), v: S.protein.v };
+  if (complete && S.kcal.v != null) {
+    const k = S.kcal.v, off = k < t.kcal_lo ? t.kcal_lo - k : k > t.kcal_hi ? k - t.kcal_hi : 0;
+    c.kcal = { s: clamp(1 - off / 400), v: k, side: k < t.kcal_lo ? 'low' : k > t.kcal_hi ? 'high' : 'in' };
+  }
+  if (S.sleep.v != null) c.sleep = { s: ramp(S.sleep.v, 5, t.sleep_h), v: S.sleep.v };
+  if (S.train.v === true || S.train.v === 'rest') c.train = { s: 1, v: S.train.v };
+  else if (S.train.v === false) c.train = { s: 0, v: false };
+  if (S.steps.v != null) c.steps = { s: ramp(S.steps.v, 3000, t.steps), v: S.steps.v };
+  const wml = l.water_ml != null ? Number(l.water_ml) : (day >= WATER_FROM && day < iso() ? 0 : null);
+  const wgoal = (Number(t.water_l) || 3) * 1000;
+  if (wml != null) c.water = { s: ramp(wml, 1000, wgoal), v: wml };
+  if (!complete || !c.protein || !c.kcal) return { day, partial: true, comps: c };
+  let sum = 0, wsum = 0;
+  for (const [k, x] of Object.entries(c)) { sum += SCORE_W[k] * x.s; wsum += SCORE_W[k]; }
+  const score = Math.round(100 * sum / wsum);
+  const keys = Object.keys(c);
+  const best = keys.slice().sort((a, b) => c[b].s - c[a].s || SCORE_W[b] - SCORE_W[a])[0];
+  const worstK = keys.slice().sort((a, b) => c[a].s - c[b].s || SCORE_W[b] - SCORE_W[a])[0];
+  const worst = c[worstK].s < 0.9 ? worstK : null;
+  return { day, partial: false, score, comps: c, missing: Object.keys(SCORE_W).filter(k => !c[k]),
+    strong: scoreLine(best, c[best], t, true), fix: worst ? scoreLine(worst, c[worst], t, false) : null };
+}
+
+function scoreLine(k, x, t, good) {
+  const n = (v, d = 0) => Number(v).toLocaleString('he-IL', { maximumFractionDigits: d });
+  switch (k) {
+    case 'protein': return good ? `חלבון ${n(x.v)} גרם` : `חלבון ${n(x.v)} מתוך ${t.protein_lo} גרם. מנת חלבון בארוחה הראשונה סוגרת את רוב הפער`;
+    case 'kcal': return good ? `קלוריות בתוך הטווח, ${n(x.v)}` : x.side === 'high' ? `${n(x.v)} קלוריות, מעל הטווח. היום כדאי ארוחת ערב קלה יותר` : `${n(x.v)} קלוריות, מתחת לטווח. אכילה נמוכה מדי פוגעת בשריר ובאנרגיה באימון`;
+    case 'sleep': return good ? `${n(x.v, 1)} שעות שינה` : `${n(x.v, 1)} שעות שינה. נסה להירדם חצי שעה מוקדם יותר`;
+    case 'train': return good ? (x.v === 'rest' ? 'יום מנוחה מתוכנן' : 'היה אימון') : 'לא היה אימון ולא יום מנוחה מתוכנן';
+    case 'steps': return good ? `${n(x.v)} צעדים` : `${n(x.v)} צעדים. הליכה של 20 דקות מוסיפה בערך 2,500`;
+    case 'water': return good ? `${n(x.v / 1000, 1)} ליטר מים` : `${n(x.v / 1000, 1)} ליטר מים. בקבוק ליד כל ארוחה סוגר את זה`;
+  }
+  return '';
+}
+
+// Week = Sunday to Saturday. Per day a score (or partial / future), averages, and success rate per domain.
+export const weekStart = (day = iso()) => shiftDay(day, -new Date(day + 'T12:00:00').getDay());
+export function weekReport(start = weekStart()) {
+  const today = iso();
+  const days = [...Array(7)].map((_, i) => shiftDay(start, i)).map(d => d > today ? { day: d, future: true } : dayScore(d));
+  const scored = days.filter(d => !d.future && !d.partial);
+  const avg = scored.length ? Math.round(scored.reduce((s, d) => s + d.score, 0) / scored.length) : null;
+  const domains = Object.keys(SCORE_W).map(k => {
+    const have = days.filter(d => !d.future && d.comps?.[k]);
+    const hit = have.filter(d => d.comps[k].s >= 0.9).length;
+    const vals = have.map(d => d.comps[k].v).filter(v => typeof v === 'number');
+    return { k, label: SCORE_LABEL[k], hit, of: have.length, avg: vals.length ? r1(vals.reduce((s, v) => s + v, 0) / vals.length) : null };
+  });
+  return { start, days, avg, scoredDays: scored.length, domains };
+}

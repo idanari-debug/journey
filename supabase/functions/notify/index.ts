@@ -72,6 +72,10 @@ async function dueFor(userId: string, L: ReturnType<typeof local>) {
     out.push({ slot: 'evening', title: 'לפני ארוחת הערב', body: body + (extra.length ? ` · עוד פתוח: ${extra.join(', ')}` : ''), url: '#evening' });
   }
 
+  // Water: no nagging during the day; one reminder at 23:00 only if the day is under the goal.
+  const wGoal = Math.round(Number(T.water_l || 3) * 1000), wNow = Number(log?.water_ml || 0);
+  if (L.min >= at(23) && L.min < at(23, 30) && wNow < wGoal)
+    out.push({ slot: 'water', title: 'מים', body: wNow ? `נרשמו ${(wNow / 1000).toFixed(1)} ליטר מתוך ${(wGoal / 1000).toFixed(1)}. אם שתית ולא רשמת, לחיצה ארוכה על כרטיס המים מתקנת.` : `עוד לא נרשמו מים היום. אם שתית, לחיצה על כרטיס המים מוסיפה בקבוק.`, url: '#today' });
   if (L.min >= at(21, 30) && L.min < at(23, 30) && log?.day_complete == null)
     out.push({ slot: 'close', title: 'סגירת היום', body: meals.length ? `נרשמו ${meals.length} ארוחות היום. זה הכול? אישור אחד עוזר לכיול להיות מדויק.` : 'עוד לא נרשם אוכל היום. כמה שניות של רישום שומרות על הכיול מדויק.', url: '#close' });
   return out;
