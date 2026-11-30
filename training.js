@@ -5,13 +5,17 @@ import { esc, sheet, toast, fmtNum } from './ui.js';
 const KINDS = [['strength', 'כוח'], ['walk', 'הליכה'], ['run', 'ריצה'], ['other', 'אחר']];
 export const liftNames = () => store.settings?.goals?.lifts || ['לחיצת חזה', 'סקוואט או לחיצת רגליים', 'חתירה או מתח'];
 
-export function openTraining(day, { onDone } = {}) {
+export function openTraining(day, { onDone, activity = null, brief = null } = {}) {
   const lifts = liftNames();
   const lastOf = (name) => {
     for (const w of [...store.workouts].reverse()) { const l = (w.key_lifts || []).find(x => x.name === name); if (l) return l; }
     return null;
   };
-  const s = sheet(`<h2>האימון</h2>
+  const recs = brief?.content?.training || [];
+  const walk = activity && activity.km != null && activity.km >= 2;
+  const s = sheet(`<h2>הוספת אימון</h2>
+    ${walk ? `<button class="walk-quick" data-walk><b>הליכה מאפליקציית הבריאות</b><span><span class="num">${fmtNum(activity.km, 1)}</span> ק״מ${activity.min ? ` · <span class="num">${activity.min}</span> דק׳` : ''}${activity.kcal ? ` · <span class="num">${activity.kcal}</span> קק״ל פעילות` : ''}</span><small>לחיצה אחת לרישום</small></button>` : ''}
+    ${recs.length ? `<details class="recs"><summary>המלצות המאמן לשבוע</summary><ul>${recs.map(r => `<li>${esc(r)}</li>`).join('')}</ul></details>` : ''}
     <div class="seg" data-kind>${KINDS.map(([v, l], i) => `<button data-v="${v}" class="${i === 0 ? 'on' : ''}">${l}</button>`).join('')}</div>
     <div class="inline-in"><span>משך</span><input class="num-in num" inputmode="numeric" data-dur placeholder="60"><span>דקות</span></div>
     <div data-lifts>
@@ -23,7 +27,8 @@ export function openTraining(day, { onDone } = {}) {
       <p class="muted small">שלושה מספרים בשבוע מספיקים כדי לוודא שהכוח נשמר בחיטוב. ירידה שבועיים ברצף עוצרת את המסלול.</p>
     </div>
     <input class="ta" data-note placeholder="הערה (לא חובה)">
-    <div class="btn-row"><button class="btn" data-save>שמירה</button><button class="btn ghost" data-mark>רק לסמן שהתאמנתי</button></div>`);
+    <div class="btn-row"><button class="btn" data-save>שמירה</button><button class="btn ghost" data-mark>רק לסמן שהתאמנתי</button></div>
+    <button class="link" data-rest>היום יום חניה (מנוחה מתוכננת)</button>`);
   let kind = 'strength';
   const liftsBox = s.el.querySelector('[data-lifts]');
   s.el.querySelectorAll('[data-kind] button').forEach(b => b.onclick = () => {
@@ -32,6 +37,11 @@ export function openTraining(day, { onDone } = {}) {
   });
   const finish = (msg) => { patchLog(day, { trained: true, rest_day: false }); s.close(); toast(msg); onDone?.(); };
   s.el.querySelector('[data-mark]').onclick = () => finish('אימון נרשם');
+  s.el.querySelector('[data-rest]').onclick = () => { patchLog(day, { rest_day: true, trained: false }); s.close(); toast('יום חניה, חלק מהתוכנית'); onDone?.(); };
+  s.el.querySelector('[data-walk]')?.addEventListener('click', async () => {
+    try { await addWorkout({ day, kind: 'walk', duration_min: activity.min || null, key_lifts: [], note: `${activity.km} ק״מ${activity.kcal ? `, ${activity.kcal} קק״ל פעילות` : ''} (מאפליקציית הבריאות)` }); finish('אימון הליכה נרשם'); }
+    catch { toast('לא נשמר, בדוק רשת', true); }
+  });
   s.el.querySelector('[data-save]').onclick = async () => {
     const names = [...s.el.querySelectorAll('[data-ln]')].map(i => i.value.trim()).filter(Boolean);
     const key_lifts = kind === 'strength' ? names.map((name, i) => ({

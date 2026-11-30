@@ -14,7 +14,6 @@ export function renderToday(view, { go }) {
   const J = journeyIndex();
   const S = daySupplies(day);
   const region = J.region;
-  const moments = buildMoments(day, S);
   const brief = store.briefings[0];
   const meals = mealsFor(day);
 
@@ -41,17 +40,13 @@ export function renderToday(view, { go }) {
       </div>
     </button>
 
-    <section class="supplies" aria-label="הצידה של היום">
-      ${supply('steps', 'צעדים', S.steps.v != null ? fmtNum(S.steps.v) : '—', S.steps.p, 'M5 19c2-6 4-9 7-9s5 3 7 9M9 5a2 2 0 1 0 0 .1M15 5a2 2 0 1 0 0 .1')}
-      ${supply('sleep', 'שינה', S.sleep.v != null ? fmtNum(S.sleep.v, 1) + 'ש׳' : '—', S.sleep.p, 'M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z')}
-      ${supply('protein', 'חלבון', S.protein.v != null ? fmtNum(S.protein.v) + 'ג׳' : '—', S.protein.p, 'M7 4h10l-1 16H8zM7 9h10')}
-      ${supply('kcal', 'קלוריות', S.kcal.v != null ? fmtNum(S.kcal.v) : '—', S.kcal.p, 'M12 3c3 4 6 6 6 11a6 6 0 0 1-12 0c0-3 2-5 3-7 1 2 2 3 3 3 0-3 0-5 0-7z')}
-      ${supply('train', 'אימון', S.train.v === 'rest' ? 'חניה' : S.train.v === true ? 'בוצע' : S.train.v === false ? 'לא' : '—', S.train.p, 'M4 10v4M20 10v4M7 8v8M17 8v8M7 12h10')}
-    </section>
+    <div class="quick-actions">
+      <button class="qa" data-qa="food"><span class="qa-ic"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></span>אוכל</button>
+      <button class="qa" data-qa="train"><span class="qa-ic"><svg viewBox="0 0 24 24"><path d="M4 10v4M20 10v4M7 8v8M17 8v8M7 12h10"/></svg></span>אימון</button>
+      <button class="qa" data-qa="note"><span class="qa-ic"><svg viewBox="0 0 24 24"><path d="M5 5h14v10H9l-4 4z"/></svg></span>הערה למאמן</button>
+    </div>
 
-    <section class="moments" data-moments>
-      ${moments.length ? moments.map((m, i) => momentCard(m, i)).join('') + (moments.length > 1 ? `<button class="more-btn" data-more>${moments.length === 2 ? 'עוד דבר אחד שאפשר כבר עכשיו' : `עוד <span class="num">${moments.length - 1}</span> דברים שאפשר כבר עכשיו`}</button>` : '') :`<div class="card calm"><div class="calm-t">אין כרגע מה להוסיף.</div><div class="calm-s">הכול נאסף. הצעד הבא יופיע כשיגיע הזמן שלו.</div></div>`}
-    </section>
+    ${boardHtml(day, S)}
 
     <section class="card">
       <div class="card-h"><h2>מה אכלת ${day === today ? 'היום' : ''}</h2>${meals.length ? `<span class="muted small"><span class="num">${fmtNum(S.kcal.v)}</span> קק״ל · <span class="num">${fmtNum(S.protein.v)}</span> ג׳ חלבון</span>` : ''}</div>
@@ -70,105 +65,121 @@ export function renderToday(view, { go }) {
   view.querySelector('[data-hero]').onclick = () => go('route');
   view.querySelectorAll('[data-add-slot]').forEach(b => b.onclick = () => openMeals(day, b.dataset.addSlot));
   view.querySelector('[data-note]').onclick = openNote;
-  view.querySelectorAll('[data-supply]').forEach(b => b.onclick = () => openSupply(b.dataset.supply));
-  view.querySelectorAll('[data-moment]').forEach(card => wireMoment(card, moments[+card.dataset.moment]));
-  view.querySelectorAll('[data-more]').forEach(b => b.onclick = () => { view.querySelector('[data-moments]').classList.add('all'); b.remove(); });
+  view.querySelectorAll('[data-tile]').forEach(t => t.onclick = () => tileAction(t.dataset.tile, t));
+  view.querySelector('[data-qa="food"]').onclick = () => openMeals(day);
+  view.querySelector('[data-qa="train"]').onclick = () => openTrainingFor(day);
+  view.querySelector('[data-qa="note"]').onclick = openNote;
 }
 
 function greeting() { const h = hourNow(); return h < 5 ? 'לילה טוב' : h < 12 ? 'בוקר טוב' : h < 17 ? 'צהריים טובים' : h < 21 ? 'ערב טוב' : 'לילה טוב'; }
 
-function supply(key, label, value, p, path) {
-  const C = 2 * Math.PI * 21;
-  return `<button class="supply ${p >= 1 ? 'full' : ''}" data-supply="${key}">
-    <span class="sup-ring"><svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="21" class="sr-track"/><circle cx="24" cy="24" r="21" class="sr-fill" stroke-dasharray="${C}" style="--off:${C * (1 - p)}" stroke-dashoffset="${C}"/></svg>
-      <svg viewBox="0 0 24 24" class="sup-ic"><path d="${path}"/></svg></span>
-    <span class="sup-v num">${esc(value)}</span><span class="sup-l">${label}</span></button>`;
+// ---------- the day board: every daily task visible, one tap each ----------
+const IC = {
+  sleep: 'M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z',
+  steps: 'M5 19c2-6 4-9 7-9s5 3 7 9M9 5a2 2 0 1 0 0 .1M15 5a2 2 0 1 0 0 .1',
+  protein: 'M7 4h10l-1 16H8zM7 9h10',
+  kcal: 'M12 3c3 4 6 6 6 11a6 6 0 0 1-12 0c0-3 2-5 3-7 1 2 2 3 3 3 0-3 0-5 0-7z',
+  train: 'M4 10v4M20 10v4M7 8v8M17 8v8M7 12h10',
+  creatine: 'M9 3h6M10 3v5l-4 9a2 2 0 0 0 2 3h8a2 2 0 0 0 2-3l-4-9V3',
+  weight: 'M5 20h14l-2-14H7zM9 10a3 3 0 0 1 6 0',
+  measure: 'M3 12h18M6 9v6M10 10v4M14 10v4M18 9v6'
+};
+function tile(key, { title, value, status, state, p = null, wide = false }) {
+  return `<button class="tile ${state} ${wide ? 'wide' : ''}" data-tile="${key}">
+    <span class="tile-ic"><svg viewBox="0 0 24 24"><path d="${IC[key]}"/></svg></span>
+    <span class="tile-t">${title}</span>
+    <span class="tile-v">${value}</span>
+    ${p != null ? `<span class="tile-bar"><i style="--w:${Math.round(Math.min(1, p) * 100)}%"></i></span>` : ''}
+    <span class="tile-s">${state === 'done' ? '<span class="ck">✓</span>' : state === 'todo' ? '<span class="dot"></span>' : ''}${status}</span>
+  </button>`;
 }
 
-// ---------- moments: what the app needs from you right now ----------
-function buildMoments(d, S) {
-  const out = [], h = hourNow(), isToday = d === iso(), l = S.log || {};
-  const { weighDays } = goals();
+function boardHtml(d, S) {
+  const t = targets(), l = S.log || {}, isToday = d === iso(), h = hourNow();
   const dow = new Date(d + 'T12:00:00').getDay();
+  const { weighDays } = goals();
   const lastM = lastMeasureDate();
+  const tiles = [];
   if (isToday && (!lastM || daysBetween(lastM, d) >= 7) && (dow === 0 || (lastM && daysBetween(lastM, d) >= 8)))
-    out.push({ kind: 'measure', title: 'המדידה השבועית', text: 'מותניים, בטן תחתונה וצוואר. דקה אחת, עם הנחיה לכל מדידה.', cta: 'מתחילים' });
-  if (isToday && h >= 5 && h < 12 && weighDays.includes(dow) && l.weight_kg == null)
-    out.push({ kind: 'weight', title: 'שקילת בוקר', text: 'אחרי שירותים, לפני אוכל ושתייה.' });
-  if (S.sleep.v == null && (!isToday || h >= 5))
-    out.push({ kind: 'sleep', title: isToday ? 'איך ישנת הלילה?' : 'איך ישנת?', text: '' });
-  if (isToday) {
-    const expected = h < 11 ? 0 : h < 16 ? 1 : h < 21 ? 2 : 3;
-    const slotsDone = new Set(mealsFor(d).map(slotOf).filter(x => x !== 'snack')).size;
-    const names = { 0: 'ארוחת הבוקר', 1: 'ארוחת הצהריים', 2: 'ארוחת הערב' };
-    if (slotsDone < expected) out.push({ kind: 'meal', title: names[slotsDone] || 'הארוחה הבאה', text: 'צילום או תמונה מהגלריה. שתי צלחות? מוסיפים כל אחת בנפרד לאותה ארוחה.', cta: 'הוספה', slot: ['breakfast', 'lunch', 'dinner'][Math.min(2, slotsDone)] });
-  } else if (S.meals === 0) out.push({ kind: 'meal', title: 'ארוחות חסרות', text: 'אפשר להוסיף ארוחה קבועה או הערכה מהירה.', cta: 'הוספה' });
-  const act = S.activity;
-  if (S.train.v == null && act.km != null && act.km >= 3)
-    out.push({ kind: 'walk', title: 'נראה שהייתה הליכה', text: `${fmtNum(act.km, 1)} ק״מ${act.min ? `, ${act.min} דקות פעילות` : ''} לפי אפליקציית הבריאות. לרשום כאימון הליכה?` });
-  else if (S.train.v == null && (!isToday || h >= 15))
-    out.push({ kind: 'train', title: isToday ? 'האימון של היום' : 'אימון ביום הזה?', text: '' });
-  if (l.creatine == null && (!isToday || h >= 8))
-    out.push({ kind: 'creatine', title: 'קריאטין', text: '5 גרם, בכל שעה ביום.' });
-  return out;
+    tiles.push({ k: 'measure', o: { title: 'המדידה השבועית', value: 'הגיע הזמן', status: 'דקה אחת, עם הנחיה לכל מדידה', state: 'todo', wide: true } });
+  tiles.push({ k: 'sleep', o: S.sleep.v != null
+    ? { title: 'שינה', value: `<span class="num">${fmtNum(S.sleep.v, 1)}</span> שעות`, status: l.sleep_start ? `${l.sleep_start.slice(0, 5)}–${l.sleep_end.slice(0, 5)}` : 'נרשם', state: 'done' }
+    : { title: 'שינה', value: 'מתי נרדמת?', status: 'שתי שעות, וזהו', state: 'todo' } });
+  const steps = S.steps.v;
+  tiles.push({ k: 'steps', o: { title: 'צעדים', value: steps != null ? `<span class="num">${fmtNum(steps)}</span>` : '—',
+    status: S.activity.km != null ? `<span class="num">${fmtNum(S.activity.km, 1)}</span> ק״מ` : (isToday ? 'מתמלא לבד בלילה' : 'לא נקלט'),
+    state: steps != null ? (steps >= t.steps ? 'done' : 'auto') : 'auto', p: steps != null ? steps / t.steps : 0 } });
+  tiles.push({ k: 'protein', o: { title: 'חלבון', value: `<span class="num">${fmtNum(S.protein.v || 0)}</span><small> / ${t.protein_lo} ג׳</small>`,
+    status: S.meals ? (S.protein.v >= t.protein_lo ? 'ביעד' : `חסרים <span class="num">${fmtNum(t.protein_lo - (S.protein.v || 0))}</span> ג׳`) : 'מתמלא מהאוכל', state: S.protein.v >= t.protein_lo ? 'done' : 'auto', p: (S.protein.v || 0) / t.protein_lo } });
+  tiles.push({ k: 'kcal', o: { title: 'קלוריות', value: `<span class="num">${fmtNum(S.kcal.v || 0)}</span><small> / ${t.kcal_lo}–${t.kcal_hi}</small>`,
+    status: S.meals ? (S.kcal.v > t.kcal_hi ? 'מעל היעד' : `נשארו כ-<span class="num">${fmtNum(Math.max(0, t.kcal_hi - S.kcal.v))}</span>`) : 'מתמלא מהאוכל', state: 'auto', p: (S.kcal.v || 0) / t.kcal_hi } });
+  const wk = store.workouts.filter(w => w.day === d);
+  const KIND = { strength: 'כוח', walk: 'הליכה', run: 'ריצה', other: 'אימון' };
+  const walkHint = S.train.v == null && S.activity.km != null && S.activity.km >= 3;
+  tiles.push({ k: 'train', o: S.train.v === true
+    ? { title: 'אימון', value: wk.length ? KIND[wk[wk.length - 1].kind] || 'בוצע' : 'בוצע', status: wk.length && wk[wk.length - 1].duration_min ? `<span class="num">${wk[wk.length - 1].duration_min}</span> דק׳` : 'נרשם', state: 'done' }
+    : S.train.v === 'rest' ? { title: 'אימון', value: 'יום חניה', status: 'חלק מהתוכנית', state: 'done' }
+    : walkHint ? { title: 'אימון', value: 'הייתה הליכה?', status: `<span class="num">${fmtNum(S.activity.km, 1)}</span> ק״מ בבריאות. לחיצה לרישום`, state: 'todo' }
+    : { title: 'אימון', value: 'עוד לא', status: 'לחיצה לרישום', state: (isToday && h < 15) ? 'auto' : 'todo' } });
+  tiles.push({ k: 'creatine', o: l.creatine === true
+    ? { title: 'קריאטין', value: 'לקחתי', status: '5 גרם', state: 'done' }
+    : { title: 'קריאטין', value: 'עוד לא', status: 'לחיצה אחת לסימון', state: 'todo' } });
+  if (l.weight_kg != null || weighDays.includes(dow))
+    tiles.push({ k: 'weight', o: l.weight_kg != null
+      ? { title: 'שקילה', value: `<span class="num">${fmtNum(l.weight_kg, 1)}</span> ק״ג`, status: 'נרשם', state: 'done' }
+      : { title: 'שקילה', value: 'יום שקילה', status: 'בבוקר, לפני אוכל', state: isToday && h < 12 ? 'todo' : 'auto' } });
+  const tasks = tiles.filter(x => ['sleep', 'train', 'creatine', 'weight', 'measure'].includes(x.k));
+  const done = tasks.filter(x => x.o.state === 'done').length;
+  return `<section class="card board">
+    <div class="card-h"><h2>${isToday ? 'היום שלך' : 'היום הזה'}</h2><span class="board-count"><span class="num">${done}/${tasks.length}</span> סגור</span></div>
+    <div class="board-bar"><i style="--w:${Math.round(done / Math.max(1, tasks.length) * 100)}%"></i></div>
+    <div class="tiles">${tiles.map(x => tile(x.k, x.o)).join('')}</div>
+  </section>`;
 }
 
-function momentCard(m, i) {
-  let body = '';
-  const y = logFor(shiftDay(day, -1)) || {};
-  if (m.kind === 'sleep') body = `
-    <div class="sleep-row">
-      <label class="time-f"><span>נרדמתי</span><input type="time" data-s value="${esc(y.sleep_start?.slice(0, 5) || '23:30')}"></label>
-      <label class="time-f"><span>קמתי</span><input type="time" data-e value="${esc(y.sleep_end?.slice(0, 5) || '07:30')}"></label>
-    </div>
-    <div class="sleep-calc muted small" data-calc></div>
-    <div class="btn-row"><button class="btn" data-save>שמירה</button>${y.sleep_start ? '<button class="btn ghost" data-same>כמו אתמול</button>' : ''}</div>`;
-  else if (m.kind === 'weight') body = `
-    <div class="inline-in"><input class="num-in num" inputmode="decimal" placeholder="88.0" data-w aria-label="משקל"><span>ק״ג</span><button class="btn small" data-save>שמירה</button></div>
-    <button class="link" data-skip>לא שוקל היום</button>`;
-  else if (m.kind === 'train') body = `<div class="btn-row three"><button class="btn" data-t="yes">התאמנתי</button><button class="btn ghost" data-t="rest">יום חניה</button><button class="btn ghost" data-t="no">לא היום</button></div>`;
-  else if (m.kind === 'walk') body = `<div class="btn-row"><button class="btn" data-w2="yes">כן, אימון הליכה</button><button class="btn ghost" data-w2="other">אימון אחר</button></div>`;
-  else if (m.kind === 'creatine') body = `<div class="btn-row"><button class="btn" data-c="yes">לקחתי</button><button class="btn ghost" data-c="no">לא היום</button></div>`;
-  else body = `<button class="btn" data-go>${esc(m.cta)}</button>`;
-  return `<article class="card moment ${i === 0 ? 'lead' : 'rest'}" data-moment="${i}">
-      <div class="moment-h"><span class="moment-dot"></span><h3>${esc(m.title)}</h3>${i === 0 ? '<span class="moment-tag">הדבר הבא</span>' : ''}</div>
-      ${m.text ? `<p class="moment-t">${esc(m.text)}</p>` : ''}${body}</article>`;
-}
-
-function wireMoment(card, m) {
-  const done = (msg) => { toast(msg); card.classList.add('done'); };
-  if (m.kind === 'sleep') {
-    const s = card.querySelector('[data-s]'), e = card.querySelector('[data-e]'), calc = card.querySelector('[data-calc]');
-    const upd = () => { const hrs = sleepHours(s.value, e.value); calc.textContent = hrs ? `${fmtNum(hrs, 1)} שעות שינה` : ''; };
-    s.oninput = e.oninput = upd; upd();
-    card.querySelector('[data-save]').onclick = () => { patchLog(day, { sleep_start: s.value, sleep_end: e.value, sleep_h: sleepHours(s.value, e.value) }); done('השינה נשמרה'); };
-    card.querySelector('[data-same]')?.addEventListener('click', () => { const y = logFor(shiftDay(day, -1)); patchLog(day, { sleep_start: y.sleep_start, sleep_end: y.sleep_end, sleep_h: sleepHours(y.sleep_start.slice(0, 5), y.sleep_end.slice(0, 5)) }); done('כמו אתמול, נשמר'); });
-  } else if (m.kind === 'weight') {
-    const w = card.querySelector('[data-w]');
-    card.querySelector('[data-save]').onclick = () => {
-      const n = Number(w.value.replace(',', '.'));
+function tileAction(k, el) {
+  const l = logFor(day) || {};
+  if (k === 'creatine') {
+    const was = l.creatine === true;
+    el.classList.add('pop');
+    patchLog(day, { creatine: !was });
+    toast(was ? 'הסימון בוטל' : 'קריאטין נרשם ✓');
+    return;
+  }
+  if (k === 'protein' || k === 'kcal') { openMeals(day); return; }
+  if (k === 'measure') { openMeasure(); return; }
+  if (k === 'train') { openTrainingFor(day); return; }
+  if (k === 'weight') {
+    const s = sheet(`<h2>שקילה</h2>
+      <div class="inline-in big"><input class="num-in num" inputmode="decimal" data-w value="${esc(l.weight_kg ?? '')}" placeholder="88.0" aria-label="משקל"><span>ק״ג</span></div>
+      <ol class="how"><li>בבוקר, אחרי שירותים, לפני אוכל ושתייה.</li><li>בלי בגדים, או תמיד עם אותם בגדים.</li><li>אותו משקל, על רצפה קשה וישרה.</li><li>מספר אחד לא אומר כלום. מסתכלים על מגמה של שבוע.</li></ol>
+      <button class="btn" data-ok>שמירה</button>`);
+    s.el.querySelector('[data-ok]').onclick = () => {
+      const n = Number(s.el.querySelector('[data-w]').value.replace(',', '.'));
       if (!(n >= 30 && n <= 250)) { toast('משקל לא תקין', true); return; }
-      patchLog(day, { weight_kg: Math.round(n * 100) / 100 }); done('השקילה נשמרה. מסתכלים על מגמה של שבוע, לא על יום');
+      patchLog(day, { weight_kg: Math.round(n * 100) / 100 }); s.close(); toast('נשמר');
     };
-    card.querySelector('[data-skip]').onclick = () => { card.remove(); };
-  } else if (m.kind === 'train') {
-    card.querySelectorAll('[data-t]').forEach(b => b.onclick = () => {
-      const t = b.dataset.t;
-      if (t === 'yes') { openTraining(day, { onDone: () => rerender() }); return; }
-      patchLog(day, t === 'yes' ? { trained: true, rest_day: false } : t === 'rest' ? { rest_day: true, trained: false } : { trained: false, rest_day: false });
-      done(t === 'yes' ? 'אימון נרשם' : t === 'rest' ? 'יום חניה, חלק מהתוכנית' : 'נרשם');
-    });
-  } else if (m.kind === 'walk') {
-    card.querySelector('[data-w2="yes"]').onclick = async () => {
-      const a = daySupplies(day).activity;
-      try { await addWorkout({ day, kind: 'walk', duration_min: a.min || null, key_lifts: [], note: a.km ? `${a.km} ק״מ, ${a.kcal ?? '?'} קק״ל פעילות (מאפליקציית הבריאות)` : null }); } catch {}
-      patchLog(day, { trained: true, rest_day: false }); done('אימון הליכה נרשם');
-    };
-    card.querySelector('[data-w2="other"]').onclick = () => openTraining(day, { onDone: () => rerender() });
-  } else if (m.kind === 'creatine') {
-    card.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { patchLog(day, { creatine: b.dataset.c === 'yes' }); done('נרשם'); });
-  } else if (m.kind === 'meal') card.querySelector('[data-go]').onclick = () => openMeals(day, m.slot);
-  else if (m.kind === 'measure') card.querySelector('[data-go]').onclick = () => openMeasure();
+    return;
+  }
+  if (k === 'sleep') {
+    const y = logFor(shiftDay(day, -1)) || {};
+    const s = sheet(`<h2>שינה</h2>
+      <div class="sleep-row"><label class="time-f"><span>נרדמתי</span><input type="time" data-s value="${esc((l.sleep_start || y.sleep_start || '23:30').slice(0, 5))}"></label>
+      <label class="time-f"><span>קמתי</span><input type="time" data-e value="${esc((l.sleep_end || y.sleep_end || '07:30').slice(0, 5))}"></label></div>
+      <div class="sleep-calc muted small center" data-calc></div>
+      <div class="btn-row"><button class="btn" data-ok>שמירה</button>${y.sleep_start && !l.sleep_start ? '<button class="btn ghost" data-same>כמו אתמול</button>' : ''}</div>`);
+    const a = s.el.querySelector('[data-s]'), b = s.el.querySelector('[data-e]'), c = s.el.querySelector('[data-calc]');
+    const upd = () => c.textContent = `${fmtNum(sleepHours(a.value, b.value), 1)} שעות שינה`; a.oninput = b.oninput = upd; upd();
+    s.el.querySelector('[data-ok]').onclick = () => { patchLog(day, { sleep_start: a.value, sleep_end: b.value, sleep_h: sleepHours(a.value, b.value) }); s.close(); toast('נשמר'); };
+    s.el.querySelector('[data-same]')?.addEventListener('click', () => { patchLog(day, { sleep_start: y.sleep_start, sleep_end: y.sleep_end, sleep_h: sleepHours(y.sleep_start.slice(0, 5), y.sleep_end.slice(0, 5)) }); s.close(); toast('כמו אתמול, נשמר'); });
+    return;
+  }
+  if (k === 'steps') openSupply('steps');
+}
+
+function openTrainingFor(d) {
+  const S = daySupplies(d);
+  openTraining(d, { onDone: () => rerender(), activity: S.activity, brief: store.briefings.find(b => b.kind === 'weekly') || null });
 }
 
 let rerender = () => {};
@@ -207,7 +218,7 @@ function briefHtml(b) {
   return `<div class="brief-body">
     ${c.summary ? `<p>${esc(c.summary)}</p>` : ''}
     ${c.kcal ? `<div class="brief-targets"><div><span class="num">${esc(c.kcal)}</span><small>קק״ל ביום</small></div><div><span class="num">${esc(c.protein || '')}</span><small>ג׳ חלבון</small></div></div>` : ''}
-    ${c.training ? `<h4>אימונים</h4>${list(c.training)}` : ''}
+    ${c.training ? `<h4>המלצות אימון לשבוע</h4>${list(c.training)}` : ''}
     ${c.focus ? `<h4>הדגש של השבוע</h4><p>${esc(c.focus)}</p>` : ''}
     ${c.meals ? `<h4>ארוחות מומלצות</h4>${list(c.meals)}` : ''}
     ${c.tips ? `<h4>טיפים</h4>${list(c.tips)}` : ''}
