@@ -4,21 +4,21 @@ import { journeyIndex, weekly, trendSeries, guards, roadQuality, forecast, goals
 import { esc, fmtNum, fmtDay, lineChart } from './ui.js';
 import { openMeasure } from './measure.js';
 
-export function renderRoute(view) {
+export function renderRoute(view, { embedded = false } = {}) {
   const J = journeyIndex(), G = goals(), wk = weekly(), q = roadQuality(), fc = forecast(), gs = guards(), cal = calibration(), st = strength(), T = targets();
   const comps = Object.entries(J.comps);
 
   view.innerHTML = `
-    <h1 class="screen-title">המסלול</h1>
-    <p class="screen-sub">המיקום זז רק משינוי מדוד בגוף. ההרגלים קובעים את הקצב.</p>
+    ${embedded ? '' : `<h1 class="screen-title">המסלול</h1>
+    <p class="screen-sub">המיקום זז רק משינוי מדוד בגוף. ההרגלים קובעים את הקצב.</p>`}
 
-    <section class="card index-card">
+    ${embedded ? '' : `    <section class="card index-card">
       <div class="index-big"><span class="num" data-count="${J.index}">0</span><small>מדד המסע</small></div>
       <div class="index-meta">
         <div><b>${esc(J.region.name)}</b> · תחנה <span class="num">${J.station}</span> מתוך <span class="num">12</span></div>
         ${fc?.eta ? `<div class="muted small">בקצב הנוכחי: יעד המותניים בסביבות <span class="num">${esc(fmtDay(fc.eta, { day: 'numeric', month: 'long' }))}</span></div>` : `<div class="muted small">התחזית תופיע אחרי 3 מדידות שבועיות</div>`}
       </div>
-    </section>
+    </section>`}
 
     ${gs.map(g => `<div class="alert">${esc(g.text)}</div>`).join('')}
 
@@ -79,7 +79,7 @@ export function renderRoute(view) {
     </section>`;
 
   view.querySelector('[data-measure]').onclick = openMeasure;
-  countUp(view.querySelector('[data-count]'));
+  const cu = view.querySelector('[data-count]'); if (cu) countUp(cu);
 }
 
 function qRow(label, v, p) {

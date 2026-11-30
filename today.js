@@ -30,14 +30,12 @@ export function renderToday(view, { go }) {
       </div>
     </header>
 
-    <button class="hero" data-hero aria-label="המסלול שלי">
-      <div class="hero-img"><div class="dio-wrap float" style="animation-delay:-${((performance.now() / 1000) % 6).toFixed(2)}s"><img src="${region.img}" alt="" class="dio"></div></div>
-      <div class="hero-info">
-        <div class="hero-region">${esc(region.name)}</div>
-        <div class="hero-index"><span class="num">${fmtNum(J.index, 1)}</span><small>מדד המסע</small></div>
-        <div class="trail" aria-hidden="true">${[...Array(12)].map((_, i) => `<i class="${i < J.station ? 'done' : i === J.station ? 'here' : ''}"></i>`).join('')}</div>
-        <div class="hero-sub">תחנה <span class="num">${J.station}</span> מתוך <span class="num">12</span>${J.station < 12 ? ` · הבאה במדד <span class="num">${fmtNum(J.nextStationAt, 1)}</span>` : ''}</div>
-      </div>
+    <button class="status-strip" data-hero aria-label="המסע שלי">
+      <span class="ss-img"><img src="${region.img}" alt=""></span>
+      <span class="ss-main"><span class="ss-region">${esc(region.name)} · תחנה <span class="num">${J.station}</span> מתוך <span class="num">12</span></span>
+        <span class="trail" aria-hidden="true">${[...Array(12)].map((_, i) => `<i class="${i < J.station ? 'done' : i === J.station ? 'here' : ''}"></i>`).join('')}</span></span>
+      <span class="ss-idx"><b class="num">${fmtNum(J.index, 1)}</b><small>מדד</small></span>
+      <svg class="ss-go" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg>
     </button>
 
     <div class="quick-actions">
@@ -62,7 +60,7 @@ export function renderToday(view, { go }) {
   view.querySelector('[data-prev]').onclick = () => { day = shiftDay(day, -1); renderToday(view, { go }); };
   view.querySelector('[data-next]').onclick = () => { if (day < today) { day = shiftDay(day, 1); renderToday(view, { go }); } };
   view.querySelector('[data-settings]').onclick = () => go('settings');
-  view.querySelector('[data-hero]').onclick = () => go('route');
+  view.querySelector('[data-hero]').onclick = () => go('journey');
   view.querySelectorAll('[data-add-slot]').forEach(b => b.onclick = () => openMeals(day, b.dataset.addSlot));
   view.querySelector('[data-note]').onclick = openNote;
   view.querySelectorAll('[data-tile]').forEach(t => t.onclick = () => tileAction(t.dataset.tile, t));

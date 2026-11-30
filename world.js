@@ -2,15 +2,15 @@
 import { journeyIndex, REGIONS } from './engine.js';
 import { esc, reduced } from './ui.js';
 
-export function renderWorld(view) {
+export function renderWorld(view, { embedded = false } = {}) {
   const J = journeyIndex();
   let seen = 0;
   try { seen = Number(localStorage.getItem('journey.region') || 0); } catch {}
   const fresh = J.regionIdx > seen ? J.regionIdx : -1;
 
   view.innerHTML = `
-    <h1 class="screen-title">העולם</h1>
-    <p class="screen-sub">כל אזור נפתח כשהמדד מגיע אליו. אי אפשר לקפוץ, ואי אפשר לאבד אזור שנפתח.</p>
+    ${embedded ? '<h2 class="sec-title">ארבעת האזורים</h2><p class="muted small sec-sub">כל אזור נפתח כשהמדד מגיע אליו. אזור שנפתח לא נסגר.</p>' : `<h1 class="screen-title">העולם</h1>
+    <p class="screen-sub">כל אזור נפתח כשהמדד מגיע אליו. אי אפשר לקפוץ, ואי אפשר לאבד אזור שנפתח.</p>`}
     <div class="regions">
       ${REGIONS.map((r, i) => {
         const open = i <= J.regionIdx, here = i === J.regionIdx;

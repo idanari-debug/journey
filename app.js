@@ -2,8 +2,7 @@
 import { ensureSignedIn } from './auth.js';
 import { loadAll, onChange } from './data.js';
 import { renderToday, setRerender, resetDay } from './today.js';
-import { renderWorld } from './world.js';
-import { renderRoute } from './route.js';
+import { renderJourney } from './journey.js';
 import { renderCards } from './cards.js';
 import { renderSettings } from './settings.js';
 import { checkPendingPaste } from './meals.js';
@@ -15,8 +14,9 @@ let current = 'today', dirty = false, userId = null;
 
 const SCREENS = {
   today: { fn: renderToday, topo: false, tab: 'today' },
-  world: { fn: renderWorld, topo: false, tab: 'world' },
-  route: { fn: renderRoute, topo: true, tab: 'route' },
+  journey: { fn: renderJourney, topo: true, tab: 'journey' },
+  world: { fn: renderJourney, topo: true, tab: 'journey' },
+  route: { fn: renderJourney, topo: true, tab: 'journey' },
   cards: { fn: renderCards, topo: false, tab: 'cards' },
   settings: { fn: renderSettings, topo: true, tab: 'today' }
 };
