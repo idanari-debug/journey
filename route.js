@@ -1,11 +1,11 @@
 // Journey — "המסלול": the Journey Index, 12 stations, charts, health guards and quality of the road.
 import { store } from './data.js';
-import { journeyIndex, weekly, trendSeries, guards, roadQuality, forecast, goals, REGIONS } from './engine.js';
+import { journeyIndex, weekly, trendSeries, guards, roadQuality, forecast, goals, REGIONS, calibration, strength, targets } from './engine.js';
 import { esc, fmtNum, fmtDay, lineChart } from './ui.js';
 import { openMeasure } from './measure.js';
 
 export function renderRoute(view) {
-  const J = journeyIndex(), G = goals(), wk = weekly(), q = roadQuality(), fc = forecast(), gs = guards();
+  const J = journeyIndex(), G = goals(), wk = weekly(), q = roadQuality(), fc = forecast(), gs = guards(), cal = calibration(), st = strength(), T = targets();
   // Station path: a winding trail with 12 stops.
   const pts = [...Array(13)].map((_, i) => ({ x: 30 + (i % 2 ? 260 : 60) + Math.sin(i) * 18, y: 560 - i * 44 }));
   const path = pts.map((p, i) => i ? `S${(pts[i - 1].x + p.x) / 2} ${p.y + 22} ${p.x} ${p.y}` : `M${p.x} ${p.y}`).join(' ');
@@ -57,6 +57,16 @@ export function renderRoute(view) {
       <div class="card-h"><h2>מגמת משקל</h2><span class="muted small">ממוצע 7 ימים, ק״ג</span></div>
       ${lineChart(trendSeries(), { goal: (G.goal.weight_lo + G.goal.weight_hi) / 2 })}
     </section>
+
+    <section class="card">
+      <div class="card-h"><h2>כיול אישי</h2><span class="muted small">צריכה מול מגמת משקל</span></div>
+      ${cal.ready ? `<div class="macro4 three"><div><b class="num">${fmtNum(cal.maintenance)}</b><small>שמירה משוערת</small></div><div><b class="num">${fmtNum(cal.intake)}</b><small>צריכה ממוצעת</small></div><div><b class="num">${fmtNum(cal.weeklyRate, 2)}</b><small>ק״ג בשבוע</small></div></div>
+        <p class="muted small">ההערכה של הארוחות לא צריכה להיות מושלמת: אם היא עקבית, המשקל מכייל אותה. המאמן קובע את היעד מהמספר הזה.</p>`
+      : `<p class="muted small">הכיול נבנה מ-7 ימים לפחות עם ארוחות מתועדות ומשקל. יש כרגע <span class="num">${cal.loggedDays}</span>. עד אז היעד הוא <span class="num">${T.kcal_lo}–${T.kcal_hi}</span> קק״ל לפי נוסחה.</p>`}
+    </section>
+
+    ${st.lifts.length ? `<section class="card"><div class="card-h"><h2>כוח</h2><span class="muted small">אומדן חזרה אחת מקסימלית, ק״ג</span></div>
+      ${st.lifts.map(l => `<h4>${esc(l.name)}${l.dropping ? ' <small class="bad-t">יורד</small>' : ''}</h4>${lineChart(l.series, {})}`).join('')}</section>` : ''}
 
     <section class="card">
       <div class="card-h"><h2>איכות הדרך</h2><span class="muted small">7 ימים אחרונים</span></div>

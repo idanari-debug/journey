@@ -161,6 +161,9 @@ export function guards() {
   if (last7.length >= 4 && low >= 4) out.push({ level: 'warn', text: `חלבון מתחת ל-${Math.round(1.6 * w)} גרם (1.6 לכל ק״ג) ברוב הימים השבוע. זה הגבול ששומר על השריר בחיטוב.` });
   const en = weekly().map(x => x.energy).filter(v => v != null).slice(-2);
   if (en.length === 2 && en.every(v => v <= 2)) out.push({ level: 'warn', text: 'אנרגיה נמוכה שבועיים ברצף. השבוע הבא יהיה קל יותר.' });
+  const st = strength();
+  if (st.dropping.length) out.push({ level: 'warn', text: `הכוח יורד שבועיים ברצף ב: ${st.dropping.join(', ')}. התחנה הבאה ממתינה, והמאמן יוסיף אוכל או מנוחה.` });
+  const pl = plateau(); if (pl) out.push({ level: 'info', text: pl.text });
   return out;
 }
 
@@ -180,3 +183,49 @@ export function forecast() {
 }
 
 export function lastMeasureDate() { const w = weekly(); return w.length ? w[w.length - 1].date : null; }
+
+// ---------- adaptive calibration (MacroFactor-style) ----------
+// Maintenance = average logged intake + energy implied by the weight-trend change (7,700 kcal per kg).
+// Uses only days with at least 2 logged meals, over the last 14-21 days.
+export function calibration() {
+  const days = [...Array(21)].map((_, i) => shiftDay(iso(), -i - 1));
+  const sup = days.map(d => ({ d, s: daySupplies(d) })).filter(x => x.s.meals >= 2);
+  const t0 = weightTrend(days[days.length - 1]), t1 = weightTrend(days[0]);
+  if (sup.length < 7 || t0 == null || t1 == null) return { ready: false, loggedDays: sup.length, need: 7 };
+  const intake = sup.reduce((s, x) => s + x.s.kcal.v, 0) / sup.length;
+  const perDay = (t1 - t0) / 20;
+  const maintenance = Math.round(intake - perDay * 7700);
+  const weeklyRate = perDay * 7;
+  return { ready: true, intake: Math.round(intake), maintenance, weeklyRate, loggedDays: sup.length };
+}
+
+// Plateau: three weeks without waist movement while habits are on target.
+export function plateau() {
+  const wk = weekly().filter(w => w.waist != null);
+  if (wk.length < 4) return null;
+  const last = wk.slice(-4);
+  const moved = last[0].waist - last[last.length - 1].waist;
+  const q = roadQuality();
+  const onTrack = q.logged.v >= 5 && q.training.v >= 3;
+  return moved < 0.5 && onTrack ? { weeks: 3, text: 'שלושה שבועות בלי תזוזה במותניים למרות עמידה ביעדים. המאמן יציע שבוע אכילה ברמת שמירה, לא חיתוך נוסף.' } : null;
+}
+
+// Strength guard: estimated 1RM (Epley) per key lift, week over week.
+export function strength() {
+  const byLift = new Map();
+  for (const w of store.workouts) for (const l of (w.key_lifts || [])) {
+    if (!l || !l.name || !(l.kg > 0) || !(l.reps > 0)) continue;
+    const e = l.kg * (1 + l.reps / 30);
+    const wkKey = shiftDay(w.day, -new Date(w.day + 'T12:00:00').getDay());
+    const m = byLift.get(l.name) || new Map();
+    m.set(wkKey, Math.max(m.get(wkKey) || 0, e));
+    byLift.set(l.name, m);
+  }
+  const lifts = [...byLift.entries()].map(([name, m]) => {
+    const series = [...m.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([x, y]) => ({ x, y: Math.round(y * 10) / 10 }));
+    const n = series.length;
+    const dropping = n >= 3 && series[n - 1].y < series[n - 2].y && series[n - 2].y < series[n - 3].y;
+    return { name, series, dropping };
+  });
+  return { lifts, dropping: lifts.filter(l => l.dropping).map(l => l.name) };
+}

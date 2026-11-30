@@ -67,7 +67,7 @@ export function openMeals(day = iso()) {
   const fromCode = (txt) => {
     const p = parse(txt);
     if (!p || !(p.kcal >= 0)) { toast('לא נמצא קוד תקין מהתחנה', true); return; }
-    add({ source: 'photo', kcal: p.kcal, kcal_low: p.lo ?? null, kcal_high: p.hi ?? null, protein: p.p ?? null, carbs: p.c ?? null, fat: p.f ?? null,
+    add({ source: p.src === 'label' ? 'label' : 'photo', kcal: p.kcal, kcal_low: p.lo ?? null, kcal_high: p.hi ?? null, protein: p.p ?? null, carbs: p.c ?? null, fat: p.f ?? null,
       confidence: ['high', 'medium', 'low'].includes(p.conf) ? p.conf : null, items: Array.isArray(p.items) ? p.items.slice(0, 20) : [], hidden_fat: p.fat || null },
       `נוספה ארוחה: ${fmtNum(p.kcal)} קק״ל, ${fmtNum(p.p)} ג׳ חלבון`);
   };

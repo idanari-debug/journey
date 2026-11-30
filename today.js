@@ -4,6 +4,7 @@ import { journeyIndex, daySupplies, goals, targets, sleepHours, lastMeasureDate,
 import { esc, iso, shiftDay, daysBetween, fmtDay, fmtNum, hourNow, sheet, toast, reduced } from './ui.js';
 import { openMeals, mealRow } from './meals.js';
 import { openMeasure } from './measure.js';
+import { openTraining } from './training.js';
 
 let day = iso();
 
@@ -148,6 +149,7 @@ function wireMoment(card, m) {
   } else if (m.kind === 'train') {
     card.querySelectorAll('[data-t]').forEach(b => b.onclick = () => {
       const t = b.dataset.t;
+      if (t === 'yes') { openTraining(day, { onDone: () => rerender() }); return; }
       patchLog(day, t === 'yes' ? { trained: true, rest_day: false } : t === 'rest' ? { rest_day: true, trained: false } : { trained: false, rest_day: false });
       done(t === 'yes' ? 'אימון נרשם' : t === 'rest' ? 'יום חניה, חלק מהתוכנית' : 'נרשם');
     });
@@ -165,7 +167,7 @@ function openSupply(key) {
   const l = logFor(day) || {};
   if (key === 'protein' || key === 'kcal') { openMeals(day); return; }
   if (key === 'steps') {
-    const s = sheet(`<h2>צעדים</h2><p class="muted small">יתמלאו לבד כל לילה מאפליקציית הבריאות, אחרי שנחבר את קיצור הדרך. עד אז אפשר להזין ידנית.</p>
+    const s = sheet(`<h2>צעדים</h2><p class="muted small">מתמלאים לבד כל לילה מאפליקציית הבריאות, דרך קיצור הדרך. אפשר גם לתקן ידנית.</p>
       <div class="inline-in"><input class="num-in num" inputmode="numeric" value="${l.steps ?? ''}" placeholder="—" data-v><span>צעדים</span></div>
       <p class="muted small">היעד: <span class="num">8,000–10,000</span> ביום. מעבר לזה התועלת הבריאותית מתיישרת.</p>
       <button class="btn" data-ok>שמירה</button>`);
@@ -181,7 +183,7 @@ function openSupply(key) {
   } else if (key === 'train') {
     const s = sheet(`<h2>אימון</h2><div class="btn-row three"><button class="btn" data-t="yes">התאמנתי</button><button class="btn ghost" data-t="rest">יום חניה</button><button class="btn ghost" data-t="no">לא</button></div>
       <p class="muted small">יום חניה הוא מנוחה מתוכננת, והוא נספר כחלק מהתוכנית.</p>`);
-    s.el.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { const t = b.dataset.t; patchLog(day, t === 'yes' ? { trained: true, rest_day: false } : t === 'rest' ? { rest_day: true, trained: false } : { trained: false, rest_day: false }); s.close(); });
+    s.el.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { const t = b.dataset.t; if (t === 'yes') { s.close(); setTimeout(() => openTraining(day), 280); return; } patchLog(day, t === 'yes' ? { trained: true, rest_day: false } : t === 'rest' ? { rest_day: true, trained: false } : { trained: false, rest_day: false }); s.close(); });
   }
 }
 
@@ -193,25 +195,34 @@ function briefHtml(b) {
     ${c.kcal ? `<div class="brief-targets"><div><span class="num">${esc(c.kcal)}</span><small>קק״ל ביום</small></div><div><span class="num">${esc(c.protein || '')}</span><small>ג׳ חלבון</small></div></div>` : ''}
     ${c.training ? `<h4>אימונים</h4>${list(c.training)}` : ''}
     ${c.focus ? `<h4>הדגש של השבוע</h4><p>${esc(c.focus)}</p>` : ''}
+    ${c.meals ? `<h4>ארוחות מומלצות</h4>${list(c.meals)}` : ''}
     ${c.tips ? `<h4>טיפים</h4>${list(c.tips)}` : ''}
+    ${c.experiment ? `<h4>הניסוי של השבועיים</h4><p>${esc(c.experiment)}</p>` : ''}
+    ${c.event_plan ? `<h4>לקראת האירוע</h4>${Array.isArray(c.event_plan) ? list(c.event_plan) : `<p>${esc(c.event_plan)}</p>`}` : ''}
+    ${c.shopping ? `<details class="quick"><summary>רשימת קניות לשבוע</summary>${list(c.shopping)}</details>` : ''}
+    ${c.why ? `<details class="quick"><summary>למה היעדים האלה</summary><p class="small">${esc(c.why)}</p></details>` : ''}
     ${c.alert ? `<div class="alert">${esc(c.alert)}</div>` : ''}
+    <p class="muted small brief-meta">${b.kind === 'midweek' ? 'בדיקת אמצע שבוע' : 'תדריך שבועי'} · ${esc(new Date(b.created_at).toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'numeric' }))}</p>
   </div>`;
 }
 
 function openNote() {
   const recent = store.notes.slice(0, 5);
   const s = sheet(`<h2>הערה למאמן</h2>
-    <p class="muted small">המאמן קורא את ההערות בכל תדריך. למשל: "חתונה ביום חמישי", "כואבת הברך", "רוצה שבוע קל", "בא לי לנסות ריצות".</p>
-    <div class="seg small" data-kind><button data-v="note" class="on">הערה</button><button data-v="wish">משאלה</button><button data-v="replan">תכנן מחדש</button></div>
+    <p class="muted small">המאמן קורא את ההערות בכל תדריך. למשל: "חתונה ביום חמישי", "כואבת הברך", "רוצה שבוע קל", "בא לי לנסות ריצות". "אירוע" עם תאריך מפעיל מצב הכנה בריא לצילומים או אודישן, בלי הורדת מים ובלי רעב.</p>
+    <div class="seg small" data-kind><button data-v="note" class="on">הערה</button><button data-v="wish">משאלה</button><button data-v="event">אירוע</button><button data-v="replan">תכנן מחדש</button></div>
+    <label class="time-f hidden" data-evwrap><span>תאריך האירוע (צילומים, אודישן)</span><input type="date" data-ev></label>
     <textarea class="ta" rows="4" data-body placeholder="מה חשוב שהמאמן יידע?"></textarea>
     <button class="btn" data-ok>שליחה למאמן</button>
     ${recent.length ? `<h4 class="mt">אחרונות</h4><div class="notes">${recent.map(n => `<div class="note ${n.handled ? 'handled' : ''}"><span>${esc(n.body)}</span><small>${n.handled ? 'טופל' : 'ממתין לתדריך'}</small></div>`).join('')}</div>` : ''}`);
   let kind = 'note';
-  s.el.querySelectorAll('[data-kind] button').forEach(b => b.onclick = () => { kind = b.dataset.v; s.el.querySelectorAll('[data-kind] button').forEach(x => x.classList.toggle('on', x === b)); });
+  s.el.querySelectorAll('[data-kind] button').forEach(b => b.onclick = () => { kind = b.dataset.v; s.el.querySelectorAll('[data-kind] button').forEach(x => x.classList.toggle('on', x === b)); s.el.querySelector('[data-evwrap]').classList.toggle('hidden', kind !== 'event'); });
   s.el.querySelector('[data-ok]').onclick = async () => {
     const body = s.el.querySelector('[data-body]').value.trim();
     if (!body) { toast('צריך לכתוב משהו', true); return; }
-    try { await addNote({ kind, body }); s.close(); toast(kind === 'replan' ? 'נשלח. התדריך יעודכן בריצה הבאה של המאמן' : 'נשלח למאמן'); }
+    const event_on = kind === 'event' ? (s.el.querySelector('[data-ev]').value || null) : null;
+    if (kind === 'event' && !event_on) { toast('צריך תאריך לאירוע', true); return; }
+    try { await addNote({ kind, body, event_on }); s.close(); toast(kind === 'replan' ? 'נשלח. התדריך יעודכן בריצה הבאה של המאמן' : kind === 'event' ? 'נרשם. המאמן יבנה שלושה ימי הכנה בריאים לפניו' : 'נשלח למאמן'); }
     catch (e) { toast('לא נשלח, בדוק רשת', true); }
   };
 }

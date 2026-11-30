@@ -305,3 +305,9 @@ h4{font-size:14px;font-weight:600;margin:12px 0 6px}
   .region.unlocking .fog{animation:none;opacity:0}
   .sheet,.sheet-back,.toast,.moment{transition:none}
 }
+.lift{display:flex;flex-direction:column;gap:6px;padding:10px 0;border-top:1px solid rgba(255,255,255,.06)}
+.lift-name{background:none;border:0;border-bottom:1px dashed var(--line);color:var(--text);font:inherit;font-size:15px;padding:4px 0}
+.lift-in{display:flex;align-items:center;gap:8px}.lift-in .num-in{width:96px}
+.bad-t{color:var(--bad);font-size:12px}
+.brief-meta{margin-top:10px}
+input[type=date]{background:var(--surface-2);border:1px solid var(--line);color:var(--text);border-radius:12px;padding:10px;font:inherit;min-height:46px;width:100%}
