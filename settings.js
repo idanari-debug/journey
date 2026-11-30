@@ -4,6 +4,7 @@ import { goals, targets } from './engine.js';
 import { esc, fmtNum, toast } from './ui.js';
 import { signOut } from './auth.js';
 import { STATION_URL } from './meals.js';
+import { pushState, enablePush, disablePush } from './push.js';
 
 const DAYS = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
 
@@ -26,6 +27,11 @@ export function renderSettings(view, { go }) {
       <div class="kv"><span>צעדים</span><span class="num">${fmtNum(T.steps)}</span></div>
       <div class="kv"><span>שינה</span><span><span class="num">${T.sleep_h}</span> שעות</span></div>
     </section>
+    <section class="card" data-push-card>
+      <div class="card-h"><h2>התראות</h2><span class="muted small" data-push-st></span></div>
+      <ul class="push-list muted small"><li>שקילה, בבוקר של ימי השקילה, אם עוד לא נשקלת</li><li>המדידה השבועית, ביום ראשון בבוקר</li><li>לפני ארוחת הערב, ב-19:00: כמה נשאר והצעה</li><li>סגירת היום, ב-21:30, רק אם לא סגרת</li></ul>
+      <div data-push-act></div>
+    </section>
     <section class="card">
       <div class="card-h"><h2>ימי שקילה</h2></div>
       <div class="seg days" data-days>${DAYS.map((d, i) => `<button data-d="${i}" class="${G.weighDays.includes(i) ? 'on' : ''}">${d}</button>`).join('')}</div>
@@ -43,6 +49,7 @@ export function renderSettings(view, { go }) {
       <button class="btn ghost" data-out>יציאה מהחשבון</button>
     </section>`;
   view.querySelector('[data-back]').onclick = () => go('today');
+  paintPush(view);
   view.querySelector('[data-out]').onclick = signOut;
   view.querySelectorAll('[data-d]').forEach(b => b.onclick = async () => {
     b.classList.toggle('on');
@@ -54,4 +61,26 @@ export function renderSettings(view, { go }) {
     if (!(v >= 10 && v <= 40)) { toast('קוטר לא תקין', true); return; }
     try { await saveSettings({ plate_cm: v }); toast('נשמר'); } catch { toast('לא נשמר', true); }
   };
+}
+
+async function paintPush(view) {
+  const st = await pushState();
+  const lbl = view.querySelector('[data-push-st]'), act = view.querySelector('[data-push-act]');
+  if (!lbl) return;
+  const T = { on: 'פעילות', off: 'כבויות', denied: 'חסומות', install: 'דרך האפליקציה בלבד', unsupported: 'לא נתמך' };
+  lbl.textContent = T[st];
+  if (st === 'off') act.innerHTML = '<button class="btn" data-push-on>הפעלת התראות</button>';
+  else if (st === 'on') act.innerHTML = '<button class="btn ghost" data-push-off>כיבוי התראות</button>';
+  else if (st === 'denied') act.innerHTML = '<p class="muted small">ההתראות נחסמו בטלפון. כדי לפתוח: הגדרות הטלפון ← התראות ← Journey ← לאפשר.</p>';
+  else if (st === 'install') act.innerHTML = '<p class="muted small">באייפון התראות עובדות רק מהאפליקציה שעל מסך הבית. פתח את ג׳רני מהאייקון, וחזור לכאן.</p>';
+  else act.innerHTML = '<p class="muted small">המכשיר הזה לא תומך בהתראות.</p>';
+  act.querySelector('[data-push-on]')?.addEventListener('click', async (e) => {
+    e.target.disabled = true;
+    try {
+      const r = await enablePush();
+      toast(r.ok ? 'ההתראות הופעלו. התראת בדיקה בדרך' : 'לא אישרת התראות', !r.ok);
+    } catch { toast('לא הצלחתי להפעיל. נסה שוב', true); }
+    paintPush(view);
+  });
+  act.querySelector('[data-push-off]')?.addEventListener('click', async () => { try { await disablePush(); toast('ההתראות כובו'); } catch {} paintPush(view); });
 }

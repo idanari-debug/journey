@@ -5,6 +5,8 @@ import { esc, iso, shiftDay, daysBetween, fmtDay, fmtNum, hourNow, sheet, toast,
 import { openMeals, mealsHtml, slotOf } from './meals.js';
 import { openMeasure } from './measure.js';
 import { openTraining } from './training.js';
+import { eveningHtml, bindEvening } from './evening.js';
+import { pushState, enablePush } from './push.js';
 
 let day = iso();
 
@@ -38,6 +40,8 @@ export function renderToday(view, { go }) {
       <svg class="ss-go" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg>
     </button>
 
+    ${eveningHtml(day)}
+
     <div class="quick-actions">
       <button class="qa" data-qa="food"><span class="qa-ic"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></span>אוכל</button>
       <button class="qa" data-qa="train"><span class="qa-ic"><svg viewBox="0 0 24 24"><path d="M4 10v4M20 10v4M7 8v8M17 8v8M7 12h10"/></svg></span>אימון</button>
@@ -67,6 +71,25 @@ export function renderToday(view, { go }) {
   view.querySelector('[data-qa="food"]').onclick = () => openMeals(day);
   view.querySelector('[data-qa="train"]').onclick = () => openTrainingFor(day);
   view.querySelector('[data-qa="note"]').onclick = openNote;
+  bindEvening(view, day, { openMeals, openTrain: openTrainingFor, rerender: () => renderToday(view, { go }) });
+  pushNudge(view);
+}
+
+// One gentle invitation to turn on reminders, until enabled or dismissed.
+async function pushNudge(view) {
+  try { if (localStorage.getItem('journey.pushNudge') === 'no') return; } catch {}
+  if ((await pushState()) !== 'off') return;
+  const qa = view.querySelector('.quick-actions');
+  if (!qa || view.querySelector('.push-nudge')) return;
+  qa.insertAdjacentHTML('afterend', `<section class="card push-nudge"><div><b>תזכורות בזמן הנכון</b><span class="muted small">שקילה, מדידה, לפני ארוחת הערב וסגירת היום. רק כשיש מה לעשות.</span></div>
+    <div class="btn-row"><button class="btn" data-pn-on>הפעלה</button><button class="btn ghost" data-pn-no>לא עכשיו</button></div></section>`);
+  const card = view.querySelector('.push-nudge');
+  card.querySelector('[data-pn-no]').onclick = () => { try { localStorage.setItem('journey.pushNudge', 'no'); } catch {} card.remove(); };
+  card.querySelector('[data-pn-on]').onclick = async (e) => {
+    e.target.disabled = true;
+    try { const r = await enablePush(); toast(r.ok ? 'ההתראות הופעלו. התראת בדיקה בדרך' : 'לא אישרת התראות', !r.ok); if (r.ok) card.remove(); else e.target.disabled = false; }
+    catch { toast('לא הצלחתי להפעיל. נסה שוב', true); e.target.disabled = false; }
+  };
 }
 
 function greeting() { const h = hourNow(); return h < 5 ? 'לילה טוב' : h < 12 ? 'בוקר טוב' : h < 17 ? 'צהריים טובים' : h < 21 ? 'ערב טוב' : 'לילה טוב'; }

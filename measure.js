@@ -1,7 +1,8 @@
 // Journey — weekly measurement, guided step by step, with a repeat request when a number looks off.
 import { addMeasurement } from './data.js';
-import { weekly } from './engine.js';
-import { esc, iso, fmtNum, sheet, toast } from './ui.js';
+import { weekly, journeyIndex, weightTrend } from './engine.js';
+import { esc, iso, shiftDay, fmtNum, sheet, toast } from './ui.js';
+import { showObservation } from './observe.js';
 
 const torso = (y, label, neck) => `<svg viewBox="0 0 200 220" class="torso" aria-hidden="true">
   <path d="M80 18 Q100 4 120 18 L122 44 Q160 50 170 70 L160 120 Q150 150 146 210 L54 210 Q50 150 40 120 L30 70 Q40 50 78 44 Z" class="t-body"/>
@@ -83,14 +84,13 @@ export function openMeasure() {
   const save = async (repeat) => {
     try {
       const d = iso();
+      const before = journeyIndex();
       await addMeasurement({ measured_on: d, take: 1, ...vals, energy });
       if (repeat) await addMeasurement({ measured_on: d, take: 2, ...vals, ...repeat, energy });
-      const w = weekly().slice(-1)[0];
-      box.innerHTML = `<div class="done-mark"><svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="24"/><path d="M15 27l7 7 15-15"/></svg></div>
-        <h2 class="center">נמדד</h2>
-        <div class="macro4 three"><div><b class="num">${fmtNum(w.waist, 1)}</b><small>מותניים</small></div><div><b class="num">${fmtNum(w.belly, 1)}</b><small>בטן תחתונה</small></div><div><b class="num">${w.neck ? fmtNum(w.neck, 1) : '—'}</b><small>צוואר</small></div></div>
-        <p class="muted small center">מדד המסע עודכן. המיקום במסלול זז רק ממדידות כאלה.</p><button class="btn" data-close>סגירה</button>`;
-      box.querySelector('[data-close]').onclick = s.close;
+      const after = journeyIndex();
+      const now = weekly().slice(-1)[0];
+      s.close();
+      setTimeout(() => showObservation({ before, after, prev, now, weightNow: weightTrend(), weightWeekAgo: weightTrend(shiftDay(d, -7)), weekNo: weekly().length }), 260);
     } catch (e) { toast('לא נשמר, בדוק רשת', true); }
   };
   intro();

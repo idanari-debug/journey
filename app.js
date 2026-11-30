@@ -6,6 +6,8 @@ import { renderJourney } from './journey.js';
 import { renderCards } from './cards.js';
 import { renderSettings } from './settings.js';
 import { checkPendingPaste } from './meals.js';
+import { openMeasure } from './measure.js';
+import { refreshPush } from './push.js';
 
 const view = document.getElementById('view');
 const tabbar = document.querySelector('.tabbar');
@@ -64,8 +66,17 @@ async function boot() {
   tabbar.hidden = false;
   let start = 'today';
   try { start = localStorage.getItem('journey.tab') || 'today'; } catch {}
-  go(start);
+  if (location.hash) { openLink(location.hash); history.replaceState(null, '', location.pathname); } else go(start);
+  refreshPush();
 }
+
+// A tapped notification opens the app on the right spot.
+function openLink(hash) {
+  go('today');
+  if (hash === '#measure') setTimeout(openMeasure, 350);
+  else if (hash === '#evening' || hash === '#close') setTimeout(() => document.getElementById('evening')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 350);
+}
+navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data?.type === 'open' && userId) openLink(e.data.hash); });
 boot();
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

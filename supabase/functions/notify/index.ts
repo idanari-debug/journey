@@ -1,0 +1,104 @@
+// Journey — push notifications. Called every 15 minutes by pg_cron (secret header), or by the app itself
+// (user JWT) to send a test. Slots are in Israel time and sent at most once a day each (notify_log).
+import { createClient } from 'jsr:@supabase/supabase-js@2';
+import { sendPush } from './webpush.js';
+
+const TZ = 'Asia/Jerusalem';
+const APP = 'https://idanari-debug.github.io/journey/';
+const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
+
+function local(d = new Date()) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', weekday: 'short', hourCycle: 'h23' }).formatToParts(d).map(x => [x.type, x.value]));
+  return { day: `${p.year}-${p.month}-${p.day}`, min: Number(p.hour) * 60 + Number(p.minute), dow: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(p.weekday) };
+}
+const dayOf = (ts: string) => local(new Date(ts)).day;
+const daysBetween = (a: string, b: string) => Math.round((Date.parse(b + 'T12:00:00Z') - Date.parse(a + 'T12:00:00Z')) / 864e5);
+const at = (h: number, m = 0) => h * 60 + m;
+const fmt = (n: number) => Math.round(n).toLocaleString('en-US');
+
+async function secrets() {
+  const { data } = await db.from('app_secrets').select('key,value');
+  return Object.fromEntries((data || []).map(r => [r.key, r.value]));
+}
+
+async function pushTo(userId: string, payload: Record<string, unknown>, S: Record<string, string>) {
+  const { data: subs } = await db.from('push_subscriptions').select('*').eq('user_id', userId);
+  let ok = 0;
+  for (const s of subs || []) {
+    try {
+      const st = await sendPush(s, payload, { jwk: JSON.parse(S.vapid_jwk), pub: S.vapid_pub, subject: APP });
+      if (st === 404 || st === 410) await db.from('push_subscriptions').delete().eq('id', s.id);
+      else if (st < 300) ok++;
+      else console.log('push status', st);
+    } catch (e) { console.log('push error', String(e)); }
+  }
+  return { subs: subs?.length || 0, ok };
+}
+
+// Claim a slot for today; true only the first time.
+async function claim(userId: string, day: string, slot: string) {
+  const { data, error } = await db.from('notify_log').upsert({ user_id: userId, day, slot }, { onConflict: 'user_id,day,slot', ignoreDuplicates: true }).select();
+  return !error && (data?.length || 0) > 0;
+}
+
+async function dueFor(userId: string, L: ReturnType<typeof local>) {
+  const out: { slot: string; title: string; body: string; url: string }[] = [];
+  const [{ data: st }, { data: log }, { data: ms }, { data: lastM }, { data: wk }] = await Promise.all([
+    db.from('settings').select('goals,targets').eq('user_id', userId).maybeSingle(),
+    db.from('daily_logs').select('*').eq('user_id', userId).eq('day', L.day).maybeSingle(),
+    db.from('meals').select('kcal,protein,eaten_at').eq('user_id', userId).gte('eaten_at', new Date(Date.now() - 30 * 3600e3).toISOString()),
+    db.from('measurements').select('measured_on').eq('user_id', userId).order('measured_on', { ascending: false }).limit(1),
+    db.from('workouts').select('kind').eq('user_id', userId).eq('day', L.day)
+  ]);
+  const goals = st?.goals || {}, T = { kcal_lo: 2200, kcal_hi: 2400, protein_lo: 160, ...(st?.targets || {}) };
+  const meals = (ms || []).filter(m => dayOf(m.eaten_at) === L.day);
+  const kcal = meals.reduce((s, m) => s + Number(m.kcal || 0), 0), prot = meals.reduce((s, m) => s + Number(m.protein || 0), 0);
+  const weighDays: number[] = goals.weigh_days || [0, 3, 5];
+
+  if (L.min >= at(7, 30) && L.min < at(11) && weighDays.includes(L.dow) && log?.weight_kg == null)
+    out.push({ slot: 'weigh', title: 'יום שקילה', body: 'לפני אוכל ושתייה, אחרי שירותים. מספר אחד, שתי שניות.', url: '#today' });
+
+  const last = lastM?.[0]?.measured_on;
+  if (L.min >= at(9) && L.min < at(12) && (!last || daysBetween(last, L.day) >= 7) && (L.dow === 0 || (last && daysBetween(last, L.day) >= 8)))
+    out.push({ slot: 'measure', title: 'המדידה השבועית', body: 'דקה אחת עם מטר: מותניים ובטן תחתונה. זה מה שמזיז אותך במסלול.', url: '#measure' });
+
+  if (L.min >= at(19) && L.min < at(20, 30)) {
+    const kLeft = T.kcal_hi - kcal, pLeft = T.protein_lo - prot;
+    let body: string;
+    if (!meals.length) body = 'עוד לא נרשם אוכל היום. לפני ארוחת הערב, כדאי לרשום את מה שכבר נאכל.';
+    else if (kLeft < 0) body = `עברת את היעד בכ-${fmt(-kLeft)} קק״ל. ארוחת ערב קלה של חלבון וירקות, ומחר ממשיכים כרגיל.`;
+    else body = `נשארו כ-${fmt(kLeft)} קק״ל${pLeft > 0 ? ` וחסרים ${fmt(pLeft)} ג׳ חלבון` : ', והחלבון כבר ביעד'}. ההצעה לארוחת הערב מחכה באפליקציה.`;
+    const extra = [!(wk?.length) && !log?.rest_day && !log?.trained ? 'אימון עוד לא נרשם' : '', log?.creatine !== true ? 'קריאטין' : ''].filter(Boolean);
+    out.push({ slot: 'evening', title: 'לפני ארוחת הערב', body: body + (extra.length ? ` · עוד פתוח: ${extra.join(', ')}` : ''), url: '#evening' });
+  }
+
+  if (L.min >= at(21, 30) && L.min < at(23, 30) && log?.day_complete == null)
+    out.push({ slot: 'close', title: 'סגירת היום', body: meals.length ? `נרשמו ${meals.length} ארוחות היום. זה הכול? אישור אחד עוזר לכיול להיות מדויק.` : 'עוד לא נרשם אוכל היום. כמה שניות של רישום שומרות על הכיול מדויק.', url: '#close' });
+  return out;
+}
+
+const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
+  const S = await secrets();
+  const L = local();
+  // App test: the signed-in user asks for a test push to their own devices.
+  const auth = req.headers.get('Authorization') || '';
+  if (req.headers.get('x-cron-secret') !== S.cron_secret) {
+    if (!auth.startsWith('Bearer ')) return new Response('forbidden', { status: 403, headers: CORS });
+    const { data: u } = await db.auth.getUser(auth.slice(7));
+    if (!u?.user) return new Response('forbidden', { status: 403, headers: CORS });
+    const r = await pushTo(u.user.id, { title: 'ג׳רני', body: 'ההתראות פועלות. תזכורות יגיעו רק כשיש מה לעשות.', tag: 'test', url: '#today' }, S);
+    return Response.json(r, { headers: CORS });
+  }
+  const { data: users } = await db.from('push_subscriptions').select('user_id');
+  const sent: unknown[] = [];
+  for (const uid of [...new Set((users || []).map(u => u.user_id))]) {
+    for (const n of await dueFor(uid, L)) {
+      if (!(await claim(uid, L.day, n.slot))) continue;
+      sent.push({ slot: n.slot, ...(await pushTo(uid, { title: n.title, body: n.body, tag: n.slot, url: n.url }, S)) });
+    }
+  }
+  return Response.json({ at: L, sent });
+});

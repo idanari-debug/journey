@@ -189,10 +189,11 @@ export function lastMeasureDate() { const w = weekly(); return w.length ? w[w.le
 
 // ---------- adaptive calibration (MacroFactor-style) ----------
 // Maintenance = average logged intake + energy implied by the weight-trend change (7,700 kcal per kg).
-// Uses only days with at least 2 logged meals, over the last 14-21 days.
+// Uses only COMPLETE days (confirmed, or unanswered with 3+ meals) over the last 21 days. A day he marked as
+// not fully logged is never used: it would make him look like he eats less than he does.
 export function calibration() {
   const days = [...Array(21)].map((_, i) => shiftDay(iso(), -i - 1));
-  const sup = days.map(d => ({ d, s: daySupplies(d) })).filter(x => x.s.meals >= 2);
+  const sup = days.map(d => ({ d, s: daySupplies(d) })).filter(x => isCompleteDay(x.d));
   const t0 = weightTrend(days[days.length - 1]), t1 = weightTrend(days[0]);
   if (sup.length < 7 || t0 == null || t1 == null) return { ready: false, loggedDays: sup.length, need: 7 };
   const intake = sup.reduce((s, x) => s + x.s.kcal.v, 0) / sup.length;
@@ -231,4 +232,50 @@ export function strength() {
     return { name, series, dropping };
   });
   return { lifts, dropping: lifts.filter(l => l.dropping).map(l => l.name) };
+}
+
+// A day counts for calibration when he confirmed it, or did not answer and logged 3+ meals.
+export function isCompleteDay(day) {
+  const l = logFor(day);
+  if (l?.day_complete === false) return false;
+  if (l?.day_complete === true) return mealsFor(day).length > 0;
+  return mealsFor(day).length >= 3;
+}
+
+// ---------- evening plan (from 18:30): what is left for dinner, computed, no AI ----------
+const COMMON = [
+  { name: 'חזה עוף 200 ג׳ עם ירקות', kcal: 330, protein: 62 },
+  { name: 'קופסת טונה במים עם סלט', kcal: 160, protein: 27 },
+  { name: 'גביע קוטג׳ 5%', kcal: 215, protein: 25 },
+  { name: '3 ביצים עם סלט', kcal: 230, protein: 19 },
+  { name: 'יוגורט חלבון', kcal: 120, protein: 20 },
+  { name: 'שייק חלבון במים', kcal: 120, protein: 24 },
+  { name: 'סלמון 150 ג׳ עם ירקות', kcal: 330, protein: 31 },
+  { name: 'טופו 200 ג׳ מוקפץ עם ירקות', kcal: 290, protein: 30 },
+  { name: 'סלט ירקות גדול עם כף שמן', kcal: 150, protein: 3 }
+];
+export function eveningPlan(day = iso()) {
+  const t = targets(), S = daySupplies(day);
+  const kcal = S.kcal.v || 0, prot = S.protein.v || 0;
+  const roomLo = Math.max(0, t.kcal_lo - kcal), roomHi = t.kcal_hi - kcal, needP = Math.max(0, t.protein_lo - prot);
+  const pool = [...store.fixedMeals.filter(f => f.kcal > 0).map(f => ({ name: f.name, kcal: f.kcal, protein: f.protein || 0, fixed: true })), ...COMMON];
+  // Best single item or pair that fits the remaining calories, closing the protein gap with the fewest calories.
+  const combos = [];
+  pool.forEach((a, i) => { combos.push([a]); pool.slice(i + 1).forEach(b => combos.push([a, b])); });
+  const score = (c) => {
+    const k = c.reduce((s, x) => s + x.kcal, 0), p = c.reduce((s, x) => s + x.protein, 0);
+    if (k > roomHi + 30) return -Infinity;
+    const pScore = needP > 0 ? Math.min(p, needP) * 10 - Math.max(0, p - needP - 25) : 0;
+    const kScore = needP > 0 ? -k * 0.4 : -Math.abs(k - Math.min(roomHi, Math.max(roomLo, 350)));
+    return pScore + kScore + (c.some(x => x.fixed) ? 40 : 0) - (c.length - 1) * 30;
+  };
+  let pick = null, best = -Infinity;
+  if (roomHi >= 120) for (const c of combos) { const sc = score(c); if (sc > best) { best = sc; pick = c; } }
+  const pk = pick ? { items: pick, kcal: pick.reduce((s, x) => s + x.kcal, 0), protein: pick.reduce((s, x) => s + x.protein, 0) } : null;
+  let state;
+  if (!S.meals) state = 'empty';
+  else if (roomHi < 0) state = 'over';
+  else if (roomHi < 120) state = 'tight';
+  else state = 'room';
+  return { state, kcal, prot, roomLo, roomHi, needP, pick: pk, steps: S.steps.v, stepsGoal: t.steps, train: S.train.v, creatine: S.creatine === true, meals: S.meals };
 }

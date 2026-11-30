@@ -1,6 +1,6 @@
 // Journey service worker — caches the app shell so it opens instantly and offline.
-const CACHE = 'journey-shell-v14';
-const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'auth.js', 'today.js', 'data.js', 'engine.js', 'ui.js', 'meals.js', 'measure.js', 'route.js', 'world.js', 'cards.js', 'settings.js', 'journey.js', 'training.js', 'assets/world/1-coast.jpg', 'assets/world/2-hills.jpg', 'assets/world/3-crater.jpg', 'assets/world/4-summit.jpg', 'manifest.webmanifest',
+const CACHE = 'journey-shell-v15';
+const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'auth.js', 'today.js', 'data.js', 'engine.js', 'ui.js', 'meals.js', 'measure.js', 'route.js', 'world.js', 'cards.js', 'settings.js', 'journey.js', 'training.js', 'push.js', 'evening.js', 'observe.js', 'assets/world/1-coast.jpg', 'assets/world/2-hills.jpg', 'assets/world/3-crater.jpg', 'assets/world/4-summit.jpg', 'manifest.webmanifest',
   'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', e => {
@@ -23,4 +23,23 @@ self.addEventListener('fetch', e => {
       .then(res => { const copy = res.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); return res; })
       .catch(() => caches.match(e.request).then(r => r || caches.match('index.html')))
   );
+});
+
+// Push: show the reminder. Tapping it opens (or focuses) the app on the right spot.
+self.addEventListener('push', e => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data && e.data.text() }; }
+  e.waitUntil(self.registration.showNotification(d.title || 'ג׳רני', {
+    body: d.body || '', tag: d.tag || 'journey', icon: 'icons/icon-192.png', badge: 'icons/icon-192.png',
+    data: { url: d.url || '#today' }, lang: 'he', dir: 'rtl'
+  }));
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const hash = (e.notification.data && e.notification.data.url) || '#today';
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+    const c = list.find(x => x.url.startsWith(self.registration.scope));
+    if (c) { c.postMessage({ type: 'open', hash }); return c.focus(); }
+    return self.clients.openWindow(self.registration.scope + hash);
+  }));
 });
