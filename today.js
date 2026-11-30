@@ -32,7 +32,7 @@ export function renderToday(view, { go }) {
     </header>
 
     <button class="hero" data-hero aria-label="המסלול שלי">
-      <div class="hero-img"><img src="${region.img}" alt="" class="dio float"></div>
+      <div class="hero-img"><img src="${region.img}" alt="" class="dio float" decoding="sync" style="animation-delay:-${((performance.now() / 1000) % 6).toFixed(2)}s"></div>
       <div class="hero-info">
         <div class="hero-region">${esc(region.name)}</div>
         <div class="hero-index"><span class="num">${fmtNum(J.index, 1)}</span><small>מדד המסע</small></div>
@@ -135,7 +135,7 @@ function momentCard(m, i) {
 }
 
 function wireMoment(card, m) {
-  const done = (msg) => { toast(msg); card.classList.add('done'); setTimeout(() => rerender(), reduced() ? 0 : 380); };
+  const done = (msg) => { toast(msg); card.classList.add('done'); };
   if (m.kind === 'sleep') {
     const s = card.querySelector('[data-s]'), e = card.querySelector('[data-e]'), calc = card.querySelector('[data-calc]');
     const upd = () => { const hrs = sleepHours(s.value, e.value); calc.textContent = hrs ? `${fmtNum(hrs, 1)} שעות שינה` : ''; };

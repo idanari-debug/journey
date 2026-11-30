@@ -7,6 +7,7 @@ export const store = {
   workouts: [], notes: [], briefings: [], photos: [], loaded: false
 };
 const listeners = new Set();
+let lastSig = '';
 export const onChange = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
 const emit = () => listeners.forEach(fn => { try { fn(store); } catch (e) { console.error(e); } });
 
@@ -26,6 +27,9 @@ export async function loadAll(userId) {
   ]);
   const err = [st, lg, ms, ml, fx, wk, nt, br, ph].find(r => r.error);
   if (err) throw err.error;
+  const sig = JSON.stringify([st, lg, ms, ml, fx, wk, nt, br, ph].map(r => r.data));
+  if (store.loaded && sig === lastSig) return;
+  lastSig = sig;
   store.settings = st.data || { goals: {}, targets: {} };
   store.logs = lg.data.map(normLog);
   store.measurements = ms.data.map(m => ({ ...m, waist_cm: num(m.waist_cm), lower_belly_cm: num(m.lower_belly_cm), neck_cm: num(m.neck_cm), weight_kg: num(m.weight_kg) }));

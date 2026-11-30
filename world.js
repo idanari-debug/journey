@@ -15,7 +15,7 @@ export function renderWorld(view) {
       ${REGIONS.map((r, i) => {
         const open = i <= J.regionIdx, here = i === J.regionIdx;
         return `<article class="region ${open ? 'open' : 'locked'} ${here ? 'here' : ''} ${i === fresh ? 'unlocking' : ''}">
-          <div class="region-img"><img src="${r.img}" alt="" class="dio" loading="lazy"><div class="fog"></div></div>
+          <div class="region-img"><img src="${r.img}" alt="" class="dio" style="animation-delay:-${((performance.now() / 1000) % 6).toFixed(2)}s"><div class="fog"></div></div>
           <div class="region-info">
             <h2>${esc(r.name)}</h2>
             <div class="muted small">${here ? 'אתה כאן' : open ? 'עברת' : i === 3 ? 'היעד: תחנה 12' : `נפתח בתחנה <span class="num">${r.from}</span>`}</div>

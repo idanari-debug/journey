@@ -26,6 +26,7 @@ function go(name, { keepScroll } = {}) {
   current = name;
   const y = window.scrollY;
   view.className = 'view' + (keepScroll ? '' : ' enter') + (s.topo ? ' topo' : '');
+  view.dataset.anim = keepScroll ? '0' : '1';
   s.fn(view, { go, rerender });
   tabs.forEach(t => { const on = t.dataset.tab === s.tab; t.classList.toggle('on', on); on ? t.setAttribute('aria-current', 'page') : t.removeAttribute('aria-current'); });
   if (keepScroll) window.scrollTo(0, y); else { window.scrollTo(0, 0); view.focus({ preventScroll: true }); }
@@ -37,7 +38,7 @@ setRerender(rerender);
 // Live: re-render when data changes, but never under the user's fingers (open sheet or focused field).
 const busy = () => document.querySelector('.sheet-back') || (document.activeElement && view.contains(document.activeElement) && /INPUT|TEXTAREA/.test(document.activeElement.tagName));
 let t;
-onChange(() => { clearTimeout(t); t = setTimeout(() => { if (busy()) dirty = true; else rerender(); }, 200); });
+onChange(() => { clearTimeout(t); t = setTimeout(() => { if (busy()) dirty = true; else rerender(); }, 380); });
 document.addEventListener('sheet-closed', () => { if (dirty) { dirty = false; rerender(); } });
 view.addEventListener('focusout', () => setTimeout(() => { if (dirty && !busy()) { dirty = false; rerender(); } }, 50));
 

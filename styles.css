@@ -234,16 +234,26 @@ h4{font-size:14px;font-weight:600;margin:12px 0 6px}
 @keyframes grow{from{width:0}}
 .route-card{padding:8px}
 .route-svg{width:100%;height:auto;display:block;direction:ltr}
-.route-path{fill:none;stroke:var(--surface-2);stroke-width:5;stroke-dasharray:8 7;stroke-linecap:round}
-.route-done{fill:none;stroke:var(--accent);stroke-width:5;stroke-linecap:round;stroke-dasharray:12;stroke-dashoffset:12;animation:route 1.6s .2s cubic-bezier(.3,.7,.2,1) forwards;filter:drop-shadow(0 0 5px rgba(255,122,47,.6))}
-@keyframes route{to{stroke-dashoffset:var(--done)}}
-.stop circle{fill:var(--surface-2);stroke:var(--bg);stroke-width:3}
-.stop.done circle{fill:var(--accent)}
-.stop.here circle{fill:var(--accent-2);animation:pulse 1.8s infinite}
-.stop text{fill:var(--text);font-size:9px;font-family:var(--mono)}
-.stop.done text{fill:#24252A}
-.region-line{stroke:var(--line);stroke-dasharray:3 5}
-.region-lbl{fill:var(--muted);font-size:12px;font-family:var(--font)}
+.route-card{padding:0;overflow:hidden}
+.band{fill:transparent}.band.open.b0{fill:rgba(255,178,122,.035)}.band.open.b1{fill:rgba(127,209,160,.035)}.band.open.b2{fill:rgba(255,122,47,.04)}.band.open.b3{fill:rgba(242,240,236,.04)}
+.band-line{stroke:rgba(255,255,255,.07);stroke-dasharray:2 6}
+.band-img.locked{filter:grayscale(1) brightness(.5)}
+.band-ring{fill:none;stroke:var(--line);stroke-width:2}.band-ring.here{stroke:var(--accent)}
+.band-lbl{fill:var(--muted);font-size:11px;font-family:var(--font)}
+.road-edge{fill:none;stroke:#26272B;stroke-width:20;stroke-linecap:round;stroke-linejoin:round}
+.road{fill:none;stroke:#3E3F45;stroke-width:14;stroke-linecap:round;stroke-linejoin:round}
+.road-center{fill:none;stroke:rgba(242,240,236,.18);stroke-width:1.5;stroke-dasharray:6 8}
+.route-done{fill:none;stroke:var(--accent);stroke-width:6;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1;stroke-dashoffset:1;animation:draw 1.8s .25s cubic-bezier(.3,.7,.2,1) forwards;--done:0}
+.stop circle{fill:#2C2D31;stroke:#55575E;stroke-width:2}
+.stop text{fill:var(--muted);font-size:9.5px;font-family:var(--mono);font-weight:600}
+.stop.done circle{fill:var(--accent);stroke:#FFB27A}.stop.done text{fill:#24252A}
+.stop.start circle{fill:var(--muted);stroke:none}
+.stop.summit circle{fill:#2C2D31;stroke:var(--accent-2);stroke-width:2.5}.stop.summit.done circle{fill:var(--accent)}
+.flag{fill:var(--accent-2);stroke:var(--accent-2);stroke-width:1.5;stroke-linejoin:round}
+.me-halo{fill:rgba(255,122,47,.22);animation:halo 2s ease-out infinite;transform-box:fill-box;transform-origin:center}
+@keyframes halo{0%{transform:scale(.6);opacity:1}100%{transform:scale(1.6);opacity:0}}
+.me-dot{fill:#fff;stroke:var(--accent);stroke-width:3}
+.me-tag{fill:var(--accent)}.me-tag-t{fill:#24252A;font-size:10.5px;font-weight:600;font-family:var(--font)}
 .chart{width:100%;height:150px;display:block;overflow:visible;direction:ltr}
 .chart-line{fill:none;stroke:var(--accent);stroke-width:2.5;stroke-linejoin:round;stroke-dasharray:1;stroke-dashoffset:1;animation:draw 1.2s .1s forwards;vector-effect:non-scaling-stroke}
 .chart-dot{fill:var(--accent-2)}
@@ -299,7 +309,8 @@ h4{font-size:14px;font-weight:600;margin:12px 0 6px}
 @media (prefers-reduced-motion:reduce){
   .float,.region.here .region-img img,.trail i.here,.stop.here circle,.t-line{animation:none}
   .sr-fill{animation:none;stroke-dashoffset:var(--off)}
-  .route-done{animation:none;stroke-dashoffset:var(--done)}
+  .route-done{animation:none;stroke-dashoffset:0}
+  .me-halo{animation:none;opacity:.5}
   .chart-line,.done-mark circle,.done-mark path{animation:none;stroke-dashoffset:0}
   .bar i,.region.unlocking .region-img img{animation:none}
   .region.unlocking .fog{animation:none;opacity:0}
@@ -311,3 +322,13 @@ h4{font-size:14px;font-weight:600;margin:12px 0 6px}
 .bad-t{color:var(--bad);font-size:12px}
 .brief-meta{margin-top:10px}
 input[type=date]{background:var(--surface-2);border:1px solid var(--line);color:var(--text);border-radius:12px;padding:10px;font:inherit;min-height:46px;width:100%}
+
+/* Live updates: entry animations run once per screen visit, never on a data refresh */
+.view[data-anim="0"] .enter,.view[data-anim="0"].enter,
+.view[data-anim="0"] .sr-fill,.view[data-anim="0"] .bar i,.view[data-anim="0"] .chart-line,
+.view[data-anim="0"] .route-done,.view[data-anim="0"] .done-mark circle,.view[data-anim="0"] .done-mark path,
+.view[data-anim="0"] .moments.all .moment.rest,.view[data-anim="0"] .region.unlocking .region-img img,.view[data-anim="0"] .region.unlocking .fog{animation:none!important}
+.view[data-anim="0"] .sr-fill{stroke-dashoffset:var(--off)}
+.view[data-anim="0"] .chart-line{stroke-dashoffset:0}
+.view[data-anim="0"] .route-done{stroke-dashoffset:0}
+.view[data-anim="0"] .region.unlocking .fog{opacity:0}

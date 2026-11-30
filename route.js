@@ -6,9 +6,6 @@ import { openMeasure } from './measure.js';
 
 export function renderRoute(view) {
   const J = journeyIndex(), G = goals(), wk = weekly(), q = roadQuality(), fc = forecast(), gs = guards(), cal = calibration(), st = strength(), T = targets();
-  // Station path: a winding trail with 12 stops.
-  const pts = [...Array(13)].map((_, i) => ({ x: 30 + (i % 2 ? 260 : 60) + Math.sin(i) * 18, y: 560 - i * 44 }));
-  const path = pts.map((p, i) => i ? `S${(pts[i - 1].x + p.x) / 2} ${p.y + 22} ${p.x} ${p.y}` : `M${p.x} ${p.y}`).join(' ');
   const comps = Object.entries(J.comps);
 
   view.innerHTML = `
@@ -35,15 +32,7 @@ export function renderRoute(view) {
       ${!J.comps.bf ? `<p class="muted small">אחרי שתי מדידות צוואר תתווסף הערכת אחוז שומן כאימות (15% מהמדד).</p>` : ''}
     </section>
 
-    <section class="card route-card">
-      <svg viewBox="0 0 380 600" class="route-svg" aria-label="12 התחנות">
-        ${REGIONS.slice(1).map(r => `<line x1="10" x2="370" y1="${pts[r.from].y + 22}" y2="${pts[r.from].y + 22}" class="region-line"/><text x="368" y="${pts[r.from].y + 16}" text-anchor="end" class="region-lbl">${esc(r.name)}</text>`).join('')}
-        <text x="368" y="590" text-anchor="end" class="region-lbl">${esc(REGIONS[0].name)}</text>
-        <path d="${path}" class="route-path"/>
-        <path d="${path}" class="route-done" pathLength="12" style="--done:${12 - J.index * 12 / 100}"/>
-        ${pts.map((p, i) => `<g class="stop ${i < J.station ? 'done' : i === J.station ? 'here' : ''}"><circle cx="${p.x}" cy="${p.y}" r="${i === 12 ? 12 : 8}"/>${i ? `<text x="${p.x}" y="${p.y + 4}" text-anchor="middle">${i}</text>` : ''}</g>`).join('')}
-      </svg>
-    </section>
+    <section class="card route-card">${trailSvg(J)}</section>
 
     <section class="card">
       <div class="card-h"><h2>מותניים</h2><span class="muted small">ס״מ</span></div>
@@ -103,4 +92,49 @@ function countUp(el) {
   const t0 = performance.now(), dur = 900;
   const tick = (t) => { const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3); el.textContent = fmtNum(to * e, 1); if (k < 1) requestAnimationFrame(tick); };
   requestAnimationFrame(tick);
+}
+
+// The trail: a smooth winding road through 13 stops (start + 12 stations), four region bands, live progress.
+function trailSvg(J) {
+  const W = 360, H = 800, top = 120, bottom = 740;
+  const P = [...Array(13)].map((_, i) => ({ x: 205 + 98 * Math.sin(i * 0.95 + 0.3), y: bottom - (bottom - top) * i / 12 }));
+  // Catmull-Rom sampled into a dense polyline, so progress can be cut at any fraction of a segment.
+  const cr = (p0, p1, p2, p3, t) => {
+    const t2 = t * t, t3 = t2 * t;
+    const f = (a, b, c, d) => 0.5 * ((2 * b) + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
+    return { x: f(p0.x, p1.x, p2.x, p3.x), y: f(p0.y, p1.y, p2.y, p3.y) };
+  };
+  const seg = (i) => { const p0 = P[Math.max(0, i - 1)], p1 = P[i], p2 = P[i + 1], p3 = P[Math.min(12, i + 2)]; return [...Array(25)].map((_, k) => cr(p0, p1, p2, p3, k / 24)); };
+  const all = []; for (let i = 0; i < 12; i++) all.push(...seg(i).slice(i ? 1 : 0));
+  const d = (pts) => pts.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
+  const prog = Math.min(12, J.index * 12 / 100), whole = Math.floor(prog), frac = prog - whole;
+  const done = [];
+  for (let i = 0; i < whole; i++) done.push(...seg(i).slice(i ? 1 : 0));
+  if (whole < 12 && frac > 0) { const sg = seg(whole); done.push(...sg.slice(whole ? 1 : 0, Math.max(2, Math.round(frac * 24) + 1))); }
+  const here = done.length ? done[done.length - 1] : P[0];
+  const bandY = (st) => st >= 12 ? 0 : (P[st].y + P[st - 1].y) / 2;
+  const bands = [
+    { r: REGIONS[0], y1: H, y2: bandY(4) }, { r: REGIONS[1], y1: bandY(4), y2: bandY(8) },
+    { r: REGIONS[2], y1: bandY(8), y2: bandY(12) }, { r: REGIONS[3], y1: bandY(12), y2: 0 }
+  ];
+  return `<svg viewBox="0 0 ${W} ${H}" class="route-svg" role="img" aria-label="המסלול: תחנה ${J.station} מתוך 12">
+    <defs>
+      ${bands.map((b, i) => `<clipPath id="rc${i}"><circle cx="34" cy="${(b.y1 + b.y2) / 2}" r="20"/></clipPath>`).join('')}
+      <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    </defs>
+    ${bands.map((b, i) => `<rect x="0" y="${Math.min(b.y1, b.y2)}" width="${W}" height="${Math.abs(b.y1 - b.y2)}" class="band ${i <= J.regionIdx ? 'open' : ''} b${i}"/>
+      ${i ? `<line x1="12" x2="${W - 12}" y1="${b.y1}" y2="${b.y1}" class="band-line"/>` : ''}
+      <image href="${b.r.img}" x="${34 - 34}" y="${(b.y1 + b.y2) / 2 - 34}" width="68" height="68" preserveAspectRatio="xMidYMid slice" clip-path="url(#rc${i})" class="band-img ${i <= J.regionIdx ? '' : 'locked'}"/>
+      <circle cx="34" cy="${(b.y1 + b.y2) / 2}" r="20" class="band-ring ${i === J.regionIdx ? 'here' : ''}"/>
+      <text x="34" y="${(b.y1 + b.y2) / 2 + 36}" text-anchor="middle" class="band-lbl">${esc(b.r.name)}</text>`).join('')}
+    <path d="${d(all)}" class="road-edge"/>
+    <path d="${d(all)}" class="road"/>
+    <path d="${d(all)}" class="road-center"/>
+    ${done.length > 1 ? `<path d="${d(done)}" class="route-done" pathLength="1" filter="url(#glow)"/>` : ''}
+    ${P.map((p, i) => i === 0 ? `<g class="stop start"><circle cx="${p.x}" cy="${p.y}" r="7"/></g>`
+      : i === 12 ? `<g class="stop summit ${J.station >= 12 ? 'done' : ''}"><circle cx="${p.x}" cy="${p.y}" r="13"/><path d="M${p.x - 2} ${p.y + 6} V${p.y - 8} l9 3.5 -9 3.5" class="flag"/></g>`
+      : `<g class="stop ${i <= J.station ? 'done' : ''}"><circle cx="${p.x}" cy="${p.y}" r="10"/><text x="${p.x}" y="${p.y + 3.6}" text-anchor="middle">${i}</text></g>`).join('')}
+    <g class="me" transform="translate(${here.x.toFixed(1)} ${here.y.toFixed(1)})"><circle r="16" class="me-halo"/><circle r="7" class="me-dot"/></g>
+    <g transform="translate(${(here.x > 205 ? here.x - 26 : here.x + 26).toFixed(1)} ${(here.y - 22).toFixed(1)})"><rect x="${here.x > 205 ? -52 : 0}" y="-12" width="52" height="22" rx="11" class="me-tag"/><text x="${here.x > 205 ? -26 : 26}" y="3.5" text-anchor="middle" class="me-tag-t">אתה כאן</text></g>
+  </svg>`;
 }
