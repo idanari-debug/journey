@@ -186,7 +186,10 @@ begin
     'raw_target_mid', round(raw_mid), 'brake_step', step, 'braked', (cur_mid is not null and not v_override and round(mid) <> round(greatest(raw_mid, 2000))),
     'suggested', jsonb_build_object('kcal_lo', k_lo, 'kcal_hi', k_hi, 'protein_lo', p_lo, 'protein_hi', p_hi),
     'change_kcal', case when cur_mid is null then null else round(mid - cur_mid) end,
-    'guards', v_guards);
+    'guards', v_guards,
+    -- Habit scores of the 7 days that ended yesterday (journey_day_scores.sql), so the coach reads them, never computes them.
+    'habits', public.journey_day_scores(p_user, p_day - 1),
+    'habits_note', 'ציון הרגלים 0-100 לכל יום (חלבון 25, קלוריות 20, שינה 15, אימון או מנוחה 15, צעדים 15, מים 10). יום שלא נסגר כשלם = partial בלי ציון. domains: בכמה ימים כל תחום היה ביעד (90% ומעלה). לא משפיע על המיקום ועל היעדים, רק על הליווי.');
 end $$;
 
 revoke execute on function public.journey_calc(uuid, date) from public, anon;
