@@ -47,25 +47,30 @@ export function weekly() {
 }
 
 // All known weights by day (daily log weights + measurement weights).
+// Every weigh-in (daily logs and measurement takes), averaged per date. Same inputs as journey_calc in the database.
 export function weights() {
   const map = new Map();
-  for (const w of weekly()) if (w.weight != null) map.set(w.date, w.weight);
-  for (const l of store.logs) if (l.weight_kg != null) map.set(l.day, l.weight_kg);
-  return [...map.entries()].map(([x, y]) => ({ x, y })).sort((a, b) => a.x.localeCompare(b.x));
+  const add = (d, v) => { if (v == null) return; const a = map.get(d) || []; a.push(Number(v)); map.set(d, a); };
+  for (const m of store.measurements) add(m.measured_on, m.weight_kg);
+  for (const l of store.logs) add(l.day, l.weight_kg);
+  return [...map.entries()].map(([x, a]) => ({ x, y: a.reduce((s, v) => s + v, 0) / a.length })).sort((a, b) => a.x.localeCompare(b.x));
 }
-export function weightTrend(day = iso()) {
-  const ws = weights().filter(p => p.x <= day && daysBetween(p.x, day) < 7);
-  if (ws.length) return ws.reduce((s, p) => s + p.y, 0) / ws.length;
-  const all = weights().filter(p => p.x <= day);
-  return all.length ? all[all.length - 1].y : null;
-}
-export function trendSeries() {
-  const ws = weights(); if (!ws.length) return [];
-  const out = [];
-  for (let d = ws[0].x; d <= iso(); d = shiftDay(d, 1)) {
-    if (ws.some(p => p.x === d)) out.push({ x: d, y: Math.round(weightTrend(d) * 10) / 10 });
+// Trend weight: time-aware exponential smoothing, identical to journey_calc: each weigh-in moves the trend
+// by k = 1 - 0.9^(days since the previous one). One odd reading moves it about a fifth of the way.
+export function ewma(points) {
+  let t = null, prev = null; const out = [];
+  for (const p of points) {
+    t = t == null ? p.y : t + (1 - Math.pow(0.9, daysBetween(prev, p.x))) * (p.y - t);
+    prev = p.x; out.push({ x: p.x, y: t });
   }
   return out;
+}
+export function weightTrend(day = iso()) {
+  const s = ewma(weights()).filter(p => p.x <= day);
+  return s.length ? s[s.length - 1].y : null;
+}
+export function trendSeries() {
+  return ewma(weights()).map(p => ({ x: p.x, y: Math.round(p.y * 10) / 10 }));
 }
 
 export function navyBF(waist, neck) {
@@ -155,6 +160,14 @@ export function roadQuality(day = iso()) {
 
 // Health guards (from the research): they slow the coach down, they never push harder.
 export function guards() {
+  // Same guards as the coach, from journey_calc. Strength comes from the app (lifts parsed from his notes).
+  const c = store.calc;
+  if (c && !c.error) {
+    const out = (c.guards || []).map(g => ({ level: g.key === 'outlier' || g.key === 'plateau' ? 'info' : 'warn', text: g.text }));
+    const st = strength();
+    if (st.dropping.length) out.push({ level: 'warn', text: `הכוח יורד שבועיים ברצף ב: ${st.dropping.join(', ')}. התחנה הבאה ממתינה, והמאמן יוסיף אוכל או מנוחה.` });
+    return out;
+  }
   const out = [];
   const now = weightTrend(), weekAgo = weightTrend(shiftDay(iso(), -7));
   if (now != null && weekAgo != null && weekAgo - now > 0.01 * weekAgo) out.push({ level: 'warn', text: 'ירידה של יותר מ-1% ממשקל הגוף בשבוע. מה שמעבר לקצב הבריא לא נספר במסלול, והמאמן יוסיף אוכל.' });
@@ -191,16 +204,17 @@ export function lastMeasureDate() { const w = weekly(); return w.length ? w[w.le
 // Maintenance = average logged intake + energy implied by the weight-trend change (7,700 kcal per kg).
 // Uses only COMPLETE days (confirmed, or unanswered with 3+ meals) over the last 21 days. A day he marked as
 // not fully logged is never used: it would make him look like he eats less than he does.
+// Calibration comes from the database engine (journey_calc), the same numbers the coach uses.
+// Offline or before it loads, nothing is invented: the card says it is not ready.
 export function calibration() {
-  const days = [...Array(21)].map((_, i) => shiftDay(iso(), -i - 1));
-  const sup = days.map(d => ({ d, s: daySupplies(d) })).filter(x => isCompleteDay(x.d));
-  const t0 = weightTrend(days[days.length - 1]), t1 = weightTrend(days[0]);
-  if (sup.length < 7 || t0 == null || t1 == null) return { ready: false, loggedDays: sup.length, need: 7 };
-  const intake = sup.reduce((s, x) => s + x.s.kcal.v, 0) / sup.length;
-  const perDay = (t1 - t0) / 20;
-  const maintenance = Math.round(intake - perDay * 7700);
-  const weeklyRate = perDay * 7;
-  return { ready: true, intake: Math.round(intake), maintenance, weeklyRate, loggedDays: sup.length };
+  const c = store.calc;
+  if (!c || c.error) return { ready: false, loggedDays: c?.complete_days ?? 0, need: 7, offline: !c };
+  return {
+    ready: c.complete_days >= 7 && c.maintenance_measured != null,
+    intake: c.intake, maintenance: c.maintenance, measured: c.maintenance_measured, prior: c.maintenance_prior,
+    weeklyRate: c.slope_kg_per_week, loggedDays: c.complete_days, weighins: c.weighins, excluded: c.weighins_excluded,
+    confidence: c.confidence, suggested: c.suggested, guards: c.guards || []
+  };
 }
 
 // Plateau: three weeks without waist movement while habits are on target.
