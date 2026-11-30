@@ -1,5 +1,8 @@
 // Journey — app shell. Screens are placeholders until data is wired in.
 import { ensureSignedIn, signOut } from './auth.js';
+import { renderToday } from './today.js';
+
+let userId = null;
 
 const view = document.getElementById('view');
 const tabbar = document.querySelector('.tabbar');
@@ -8,7 +11,7 @@ const tabs = [...tabbar.querySelectorAll('button')];
 const screens = {
   today: {
     title: 'היום',
-    sub: 'ההזנה היומית, הטבעת והתדריך של השבוע',
+    sub: 'עשר שניות ביום. כל שינוי נשמר מיד',
     empty: 'כאן תופיע ההזנה היומית: צעדים, שינה, חלבון, לחם, אימון ומשקל.',
     icon: '<circle cx="28" cy="28" r="20" stroke="#4A4C52" stroke-width="5" fill="none"/><path d="M28 8 A20 20 0 0 1 48 28" stroke="#FF7A2F" stroke-width="5" fill="none" stroke-linecap="round"/>',
     topo: true
@@ -41,10 +44,11 @@ function render(name) {
     ${name === 'today' ? '<button class="out-btn" data-out>יציאה</button>' : ''}
     <h1 class="screen-title">${s.title}</h1>
     <p class="screen-sub">${s.sub}</p>
-    <section class="card empty">
+    ${name === 'today' ? '' : `<section class="card empty">
       <svg viewBox="0 0 56 56" aria-hidden="true">${s.icon}</svg>
       <div>${s.empty}</div>
-    </section>`;
+    </section>`}`;
+  if (name === 'today') renderToday(view, userId);
   tabs.forEach(t => {
     const on = t.dataset.tab === name;
     t.classList.toggle('on', on);
@@ -62,7 +66,8 @@ async function boot() {
   tabbar.hidden = true;
   setTimeout(() => document.getElementById('splash').classList.add('gone'), 600);
   try {
-    await ensureSignedIn(view);
+    const session = await ensureSignedIn(view);
+    userId = session.user.id;
   } catch (e) {
     view.innerHTML = '<section class="card empty">אין חיבור לענן כרגע. בדוק רשת ונסה שוב.</section>';
     return;
