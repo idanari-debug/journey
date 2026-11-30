@@ -112,10 +112,10 @@ function boardHtml(d, S) {
   tiles.push({ k: 'kcal', o: { title: 'קלוריות', value: `<span class="num">${fmtNum(S.kcal.v || 0)}</span><small> / ${t.kcal_lo}–${t.kcal_hi}</small>`,
     status: S.meals ? (S.kcal.v > t.kcal_hi ? 'מעל היעד' : `נשארו כ-<span class="num">${fmtNum(Math.max(0, t.kcal_hi - S.kcal.v))}</span>`) : 'מתמלא מהאוכל', state: 'auto', p: (S.kcal.v || 0) / t.kcal_hi } });
   const wk = store.workouts.filter(w => w.day === d);
-  const KIND = { strength: 'כוח', walk: 'הליכה', run: 'ריצה', other: 'אימון' };
+  const KIND = { strength: 'כוח', walk: 'הליכה', run: 'ריצה', treadmill: 'הליכון', other: 'אימון' };
   const walkHint = S.train.v == null && S.activity.km != null && S.activity.km >= 3;
   tiles.push({ k: 'train', o: S.train.v === true
-    ? { title: 'אימון', value: wk.length ? KIND[wk[wk.length - 1].kind] || 'בוצע' : 'בוצע', status: wk.length && wk[wk.length - 1].duration_min ? `<span class="num">${wk[wk.length - 1].duration_min}</span> דק׳` : 'נרשם', state: 'done' }
+    ? { title: 'אימון', value: wk.length ? KIND[wk[wk.length - 1].kind] || 'בוצע' : 'בוצע', status: (() => { const w = wk[wk.length - 1]; if (!w) return 'נרשם'; if (w.source === 'health') return `<span class="num">${fmtNum(w.distance_km, 1)}</span> ק״מ · אוטומטי`; return w.duration_min ? `<span class="num">${w.duration_min}</span> דק׳` : (wk.length > 1 ? `${wk.length} אימונים` : 'נרשם'); })(), state: 'done' }
     : S.train.v === 'rest' ? { title: 'אימון', value: 'יום חניה', status: 'חלק מהתוכנית', state: 'done' }
     : walkHint ? { title: 'אימון', value: 'הייתה הליכה?', status: `<span class="num">${fmtNum(S.activity.km, 1)}</span> ק״מ בבריאות. לחיצה לרישום`, state: 'todo' }
     : { title: 'אימון', value: 'עוד לא', status: 'לחיצה לרישום', state: (isToday && h < 15) ? 'auto' : 'todo' } });
