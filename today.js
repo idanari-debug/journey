@@ -2,7 +2,7 @@
 import { store, patchLog, logFor, mealsFor, addNote, addWorkout } from './data.js';
 import { journeyIndex, daySupplies, goals, targets, sleepHours, lastMeasureDate, REGIONS } from './engine.js';
 import { esc, iso, shiftDay, daysBetween, fmtDay, fmtNum, hourNow, sheet, toast, reduced } from './ui.js';
-import { openMeals, mealRow } from './meals.js';
+import { openMeals, mealsHtml, slotOf } from './meals.js';
 import { openMeasure } from './measure.js';
 import { openTraining } from './training.js';
 
@@ -32,7 +32,7 @@ export function renderToday(view, { go }) {
     </header>
 
     <button class="hero" data-hero aria-label="המסלול שלי">
-      <div class="hero-img"><img src="${region.img}" alt="" class="dio float" decoding="sync" style="animation-delay:-${((performance.now() / 1000) % 6).toFixed(2)}s"></div>
+      <div class="hero-img"><div class="dio-wrap float" style="animation-delay:-${((performance.now() / 1000) % 6).toFixed(2)}s"><img src="${region.img}" alt="" class="dio"></div></div>
       <div class="hero-info">
         <div class="hero-region">${esc(region.name)}</div>
         <div class="hero-index"><span class="num">${fmtNum(J.index, 1)}</span><small>מדד המסע</small></div>
@@ -54,10 +54,9 @@ export function renderToday(view, { go }) {
     </section>
 
     <section class="card">
-      <div class="card-h"><h2>ארוחות ${day === today ? 'היום' : ''}</h2><button class="chip-btn" data-meal-add>+ ארוחה</button></div>
-      ${meals.length ? `<div class="meal-list">${meals.map(mealRow).join('')}</div>
-        <div class="meal-sum"><span>סה״כ</span><span class="num">${fmtNum(S.kcal.v)}</span> קק״ל · <span class="num">${fmtNum(S.protein.v)}</span> ג׳ חלבון <span class="muted">(יעד <span class="num">${targets().kcal_lo}–${targets().kcal_hi}</span>)</span></div>`
-        : `<div class="muted small">עוד לא תועדו ארוחות ${day === today ? 'היום' : 'ביום הזה'}.</div>`}
+      <div class="card-h"><h2>מה אכלת ${day === today ? 'היום' : ''}</h2>${meals.length ? `<span class="muted small"><span class="num">${fmtNum(S.kcal.v)}</span> קק״ל · <span class="num">${fmtNum(S.protein.v)}</span> ג׳ חלבון</span>` : ''}</div>
+      ${mealsHtml(day, meals)}
+      <p class="muted small target-line">יעד: <span class="num">${targets().kcal_lo}–${targets().kcal_hi}</span> קק״ל · <span class="num">${targets().protein_lo}</span>+ ג׳ חלבון</p>
     </section>
 
     <section class="card brief">
@@ -69,7 +68,7 @@ export function renderToday(view, { go }) {
   view.querySelector('[data-next]').onclick = () => { if (day < today) { day = shiftDay(day, 1); renderToday(view, { go }); } };
   view.querySelector('[data-settings]').onclick = () => go('settings');
   view.querySelector('[data-hero]').onclick = () => go('route');
-  view.querySelector('[data-meal-add]').onclick = () => openMeals(day);
+  view.querySelectorAll('[data-add-slot]').forEach(b => b.onclick = () => openMeals(day, b.dataset.addSlot));
   view.querySelector('[data-note]').onclick = openNote;
   view.querySelectorAll('[data-supply]').forEach(b => b.onclick = () => openSupply(b.dataset.supply));
   view.querySelectorAll('[data-moment]').forEach(card => wireMoment(card, moments[+card.dataset.moment]));
@@ -100,7 +99,9 @@ function buildMoments(d, S) {
     out.push({ kind: 'sleep', title: isToday ? 'איך ישנת הלילה?' : 'איך ישנת?', text: '' });
   if (isToday) {
     const expected = h < 11 ? 0 : h < 16 ? 1 : h < 21 ? 2 : 3;
-    if (S.meals < expected) out.push({ kind: 'meal', title: S.meals === 0 ? 'ארוחה ראשונה' : 'הארוחה הבאה', text: 'צילום אחד מלמעלה. הקלוריות והחלבון יחושבו לבד.', cta: 'צילום ארוחה' });
+    const slotsDone = new Set(mealsFor(d).map(slotOf).filter(x => x !== 'snack')).size;
+    const names = { 0: 'ארוחת הבוקר', 1: 'ארוחת הצהריים', 2: 'ארוחת הערב' };
+    if (slotsDone < expected) out.push({ kind: 'meal', title: names[slotsDone] || 'הארוחה הבאה', text: 'צילום או תמונה מהגלריה. שתי צלחות? מוסיפים כל אחת בנפרד לאותה ארוחה.', cta: 'הוספה', slot: ['breakfast', 'lunch', 'dinner'][Math.min(2, slotsDone)] });
   } else if (S.meals === 0) out.push({ kind: 'meal', title: 'ארוחות חסרות', text: 'אפשר להוסיף ארוחה קבועה או הערכה מהירה.', cta: 'הוספה' });
   const act = S.activity;
   if (S.train.v == null && act.km != null && act.km >= 3)
@@ -166,7 +167,7 @@ function wireMoment(card, m) {
     card.querySelector('[data-w2="other"]').onclick = () => openTraining(day, { onDone: () => rerender() });
   } else if (m.kind === 'creatine') {
     card.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { patchLog(day, { creatine: b.dataset.c === 'yes' }); done('נרשם'); });
-  } else if (m.kind === 'meal') card.querySelector('[data-go]').onclick = () => openMeals(day);
+  } else if (m.kind === 'meal') card.querySelector('[data-go]').onclick = () => openMeals(day, m.slot);
   else if (m.kind === 'measure') card.querySelector('[data-go]').onclick = () => openMeasure();
 }
 

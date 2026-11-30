@@ -6,6 +6,7 @@ import { renderWorld } from './world.js';
 import { renderRoute } from './route.js';
 import { renderCards } from './cards.js';
 import { renderSettings } from './settings.js';
+import { checkPendingPaste } from './meals.js';
 
 const view = document.getElementById('view');
 const tabbar = document.querySelector('.tabbar');
@@ -45,7 +46,7 @@ view.addEventListener('focusout', () => setTimeout(() => { if (dirty && !busy())
 tabs.forEach(b => b.addEventListener('click', () => go(b.dataset.tab)));
 
 // Refresh from the cloud when the app comes back to the foreground (the coach may have written a briefing).
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && userId) loadAll(userId).catch(() => {}); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && userId) { loadAll(userId).catch(() => {}); setTimeout(checkPendingPaste, 400); } });
 
 async function boot() {
   tabbar.hidden = true;

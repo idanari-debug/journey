@@ -115,8 +115,10 @@ h4{font-size:14px;font-weight:600;margin:12px 0 6px}
 .eyebrow{color:var(--muted);font-size:13px}
 .top-actions{display:flex;gap:6px}
 .hero{display:flex;flex-direction:column;align-items:stretch;width:100%;border:0;padding:0;background:#2D2E32;border-radius:24px;overflow:hidden;cursor:pointer;text-align:right;margin-bottom:14px;box-shadow:0 10px 30px rgba(0,0,0,.25)}
-.hero-img{width:100%;height:210px;overflow:hidden;position:relative;background:#2D2E32}
-.dio{position:absolute;left:50%;top:50%;width:min(70%,300px);height:auto;translate:-50% -50%}
+.hero-img{width:100%;height:230px;overflow:hidden;position:relative;background:#2D2E32;display:flex;align-items:flex-start;justify-content:center}
+.dio-wrap{flex:none;width:250px;margin-top:-152px}
+.region-img .dio-wrap{margin-top:-146px}
+.dio{display:block;width:100%;height:auto}
 .float{animation:float 6s ease-in-out infinite}
 @keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
 .hero-info{padding:4px 18px 16px;display:flex;flex-direction:column;gap:6px}
@@ -270,17 +272,17 @@ h4{font-size:14px;font-weight:600;margin:12px 0 6px}
 /* world */
 .regions{display:flex;flex-direction:column;gap:14px}
 .region{position:relative;background:var(--surface);border-radius:24px;overflow:hidden}
-.region-img{height:250px;position:relative;overflow:hidden;background:#2D2E32}
+.region-img{height:250px;position:relative;overflow:hidden;background:#2D2E32;display:flex;align-items:flex-start;justify-content:center}
 .region-img img{transition:filter .6s}
 .region.locked .region-img img{filter:grayscale(.8) brightness(.7) blur(1px)}
 .fog{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 60%,rgba(44,45,49,0) 0%,rgba(55,56,61,.6) 75%);opacity:0;pointer-events:none}
 .region.locked .fog{opacity:1}
 .region.here{box-shadow:0 0 0 2px var(--accent),0 12px 34px rgba(255,122,47,.18)}
-.region.here .region-img img{animation:float 6s ease-in-out infinite}
+.region.here .dio-wrap{animation:float 6s ease-in-out infinite}
 .region-info{padding:12px 16px 14px}
 .region-info h2{font-size:19px}
 .lock{position:absolute;top:14px;left:14px;width:28px;height:28px;fill:none;stroke:var(--muted);stroke-width:1.8}
-.region.unlocking .region-img img{animation:rise 3s cubic-bezier(.2,.9,.2,1)}
+.region.unlocking .dio-wrap{animation:rise 3s cubic-bezier(.2,.9,.2,1)}
 .region.unlocking .fog{animation:fogout 2.4s forwards;opacity:1}
 @keyframes rise{from{transform:translateY(40px) scale(.94);filter:grayscale(.85) brightness(.55)}to{transform:none;filter:none}}
 @keyframes fogout{to{opacity:0}}
@@ -307,12 +309,12 @@ h4{font-size:14px;font-weight:600;margin:12px 0 6px}
 .days button{min-width:0;padding:10px 0}
 
 @media (prefers-reduced-motion:reduce){
-  .float,.region.here .region-img img,.trail i.here,.stop.here circle,.t-line{animation:none}
+  .float,.region.here .dio-wrap,.trail i.here,.stop.here circle,.t-line{animation:none}
   .sr-fill{animation:none;stroke-dashoffset:var(--off)}
   .route-done{animation:none;stroke-dashoffset:0}
   .me-halo{animation:none;opacity:.5}
   .chart-line,.done-mark circle,.done-mark path{animation:none;stroke-dashoffset:0}
-  .bar i,.region.unlocking .region-img img{animation:none}
+  .bar i,.region.unlocking .dio-wrap{animation:none}
   .region.unlocking .fog{animation:none;opacity:0}
   .sheet,.sheet-back,.toast,.moment{transition:none}
 }
@@ -327,8 +329,27 @@ input[type=date]{background:var(--surface-2);border:1px solid var(--line);color:
 .view[data-anim="0"] .enter,.view[data-anim="0"].enter,
 .view[data-anim="0"] .sr-fill,.view[data-anim="0"] .bar i,.view[data-anim="0"] .chart-line,
 .view[data-anim="0"] .route-done,.view[data-anim="0"] .done-mark circle,.view[data-anim="0"] .done-mark path,
-.view[data-anim="0"] .moments.all .moment.rest,.view[data-anim="0"] .region.unlocking .region-img img,.view[data-anim="0"] .region.unlocking .fog{animation:none!important}
+.view[data-anim="0"] .moments.all .moment.rest,.view[data-anim="0"] .region.unlocking .dio-wrap,.view[data-anim="0"] .region.unlocking .fog{animation:none!important}
 .view[data-anim="0"] .sr-fill{stroke-dashoffset:var(--off)}
 .view[data-anim="0"] .chart-line{stroke-dashoffset:0}
 .view[data-anim="0"] .route-done{stroke-dashoffset:0}
 .view[data-anim="0"] .region.unlocking .fog{opacity:0}
+
+/* food grouped by meal */
+.meal-group{padding:6px 0 4px;border-top:1px solid rgba(255,255,255,.06)}
+.meal-group:first-of-type{border-top:0}
+.mg-h{display:flex;align-items:center;gap:10px;padding:6px 0}
+.mg-h b{font-weight:600;font-size:15px}
+.mg-h .muted{flex:1}
+.meal-group.is-empty .mg-h b{color:var(--muted);font-weight:500}
+.meal-group.is-empty .mg-h{justify-content:space-between}
+.mg-add{margin-inline-start:auto;width:32px;height:32px;border-radius:50%;border:0;background:var(--surface-2);color:var(--accent-2);font-size:20px;line-height:1;cursor:pointer;flex:none}
+.meal-group .meal-row{padding:8px 0 8px 0;border-top:0}
+.target-line{margin:8px 0 0;border-top:1px solid var(--line);padding-top:10px}
+.fixed-chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{border:1px solid var(--line);background:var(--surface);border-radius:20px;padding:9px 14px;font-size:14px;cursor:pointer}
+.chip .num{color:var(--muted);font-size:12px;margin-inline-start:4px}
+.return-box{background:linear-gradient(180deg,rgba(255,122,47,.12),var(--surface));border:1px solid rgba(255,122,47,.5);border-radius:16px;padding:14px;margin-top:10px}
+.return-box .btn{margin-top:8px}
+/* soften the edges of the diorama renders so they melt into the card */
+.dio{-webkit-mask-image:radial-gradient(ellipse 60% 34% at 50% 64%,#000 70%,transparent 100%);mask-image:radial-gradient(ellipse 60% 34% at 50% 64%,#000 70%,transparent 100%)}

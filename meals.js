@@ -1,20 +1,34 @@
-// Journey — meals: photo via the meal station, paste back, fixed meals, quick estimate.
-import { store, addMeal, deleteMeal, addFixedMeal } from './data.js';
-import { esc, iso, fmtNum, sheet, toast } from './ui.js';
+// Journey — food: items grouped into meals (breakfast, lunch, dinner, snacks).
+// A meal can hold several items: two plates photographed apart, a protein shake added later, a fixed item.
+import { store, addMeal, deleteMeal, addFixedMeal, sb } from './data.js';
+import { esc, iso, fmtNum, sheet, toast, hourNow } from './ui.js';
 
 export const STATION_URL = 'https://claude.ai/artifact/RXTJ8c1gmmQAaEPUGsd22Q';
+export const SLOTS = [['breakfast', 'בוקר'], ['lunch', 'צהריים'], ['dinner', 'ערב'], ['snack', 'נשנושים ותוספות']];
+const SLOT_NAME = Object.fromEntries(SLOTS);
 const CONF = { high: 'ביטחון גבוה', medium: 'ביטחון בינוני', low: 'ביטחון נמוך' };
-const SRC = { photo: 'צילום', fixed: 'קבועה', manual: 'הערכה', barcode: 'ברקוד', label: 'תווית' };
+const SRC = { photo: 'צילום', fixed: 'קבוע', manual: 'הערכה', barcode: 'ברקוד', label: 'תווית' };
 
+export const slotNow = () => { const h = hourNow(); return h < 11 ? 'breakfast' : h < 16 ? 'lunch' : 'dinner'; };
+export const slotOf = (m) => m.slot || (() => { const h = new Date(m.eaten_at).getHours(); return h < 11 ? 'breakfast' : h < 16 ? 'lunch' : 'dinner'; })();
 const whenFor = (day) => day === iso() ? new Date().toISOString() : new Date(day + 'T13:00:00').toISOString();
 const timeOf = (m) => new Date(m.eaten_at).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
-const titleOf = (m) => m.note || (Array.isArray(m.items) && m.items.length ? m.items.map(i => i.n || i.name).filter(Boolean).slice(0, 3).join(', ') : 'ארוחה');
+const titleOf = (m) => m.note || (Array.isArray(m.items) && m.items.length ? m.items.map(i => i.n || i.name).filter(Boolean).slice(0, 3).join(', ') : 'פריט');
 
 export function mealRow(m) {
   return `<button class="meal-row" data-meal="${esc(m.id)}">
     <span class="meal-time num">${esc(timeOf(m))}</span>
     <span class="meal-name">${esc(titleOf(m))}<small>${esc(SRC[m.source] || '')}${m.confidence ? ' · ' + esc(CONF[m.confidence]) : ''}</small></span>
-    <span class="meal-k"><span class="num">${fmtNum(m.kcal)}</span><small><span class="num">${fmtNum(m.protein)}</span> ג׳ ח׳</small></span></button>`;
+    <span class="meal-k"><span class="num">${fmtNum(m.kcal)}</span><small><span class="num">${fmtNum(m.protein)}</span> ג׳ חלבון</small></span></button>`;
+}
+
+// The day's food, grouped by meal, with a "+" on every meal.
+export function mealsHtml(day, items) {
+  const groups = SLOTS.map(([k, name]) => ({ k, name, list: items.filter(m => slotOf(m) === k) }));
+  return groups.map(g => `<div class="meal-group ${g.list.length ? '' : 'is-empty'}">
+      <div class="mg-h"><b>${g.name}</b>${g.list.length ? `<span class="muted small"><span class="num">${fmtNum(g.list.reduce((s, m) => s + (m.kcal || 0), 0))}</span> קק״ל · <span class="num">${fmtNum(g.list.reduce((s, m) => s + (m.protein || 0), 0))}</span> ג׳ חלבון</span>` : ''}
+        <button class="mg-add" data-add-slot="${g.k}" aria-label="הוספה ל${g.name}">+</button></div>
+      ${g.list.map(mealRow).join('')}</div>`).join('');
 }
 
 document.addEventListener('click', (e) => {
@@ -29,52 +43,77 @@ function openMealDetail(m) {
     ${m.kcal_low ? `<p class="muted small center">טווח סביר: <span class="num">${fmtNum(m.kcal_low)}–${fmtNum(m.kcal_high)}</span> קק״ל</p>` : ''}
     ${items.length ? `<ul class="items">${items.map(i => `<li><span>${esc(i.n || i.name)}</span><span class="num">${fmtNum(i.g || i.grams)} g</span></li>`).join('')}</ul>` : ''}
     ${m.hidden_fat ? `<p class="muted small">שמן ורוטב: ${esc(m.hidden_fat)}</p>` : ''}
-    <div class="btn-row"><button class="btn ghost" data-fix>שמירה כארוחה קבועה</button><button class="btn danger" data-del>מחיקה</button></div>`);
+    <h4>שייך ל</h4>
+    <div class="seg small" data-move>${SLOTS.map(([k, n]) => `<button data-v="${k}" class="${slotOf(m) === k ? 'on' : ''}">${n.split(' ')[0]}</button>`).join('')}</div>
+    <div class="btn-row"><button class="btn ghost" data-fix>שמירה כפריט קבוע</button><button class="btn danger" data-del>מחיקה</button></div>`);
   s.el.querySelector('[data-del]').onclick = async () => { try { await deleteMeal(m.id); s.close(); toast('נמחק'); } catch { toast('לא נמחק', true); } };
+  s.el.querySelectorAll('[data-move] button').forEach(b => b.onclick = async () => {
+    const { error } = await sb.from('meals').update({ slot: b.dataset.v }).eq('id', m.id);
+    if (error) { toast('לא נשמר', true); return; }
+    m.slot = b.dataset.v; s.el.querySelectorAll('[data-move] button').forEach(x => x.classList.toggle('on', x === b)); toast(`הועבר ל${SLOT_NAME[m.slot]}`);
+  });
   s.el.querySelector('[data-fix]').onclick = async () => {
-    const name = prompt('שם לארוחה הקבועה', titleOf(m)); if (!name) return;
-    try { await addFixedMeal({ name, kcal: m.kcal, protein: m.protein, carbs: m.carbs, fat: m.fat, items }); toast('נשמרה כארוחה קבועה'); s.close(); } catch { toast('לא נשמר', true); }
+    const name = prompt('שם לפריט הקבוע (למשל: משקה חלבון, הבוקר הקבוע)', titleOf(m)); if (!name) return;
+    try { await addFixedMeal({ name, kcal: m.kcal, protein: m.protein, carbs: m.carbs, fat: m.fat, items }); toast('נשמר כפריט קבוע'); s.close(); } catch { toast('לא נשמר', true); }
   };
 }
 
-export function openMeals(day = iso()) {
+const parse = (txt) => {
+  const m = String(txt || '').trim().match(/JRN1:([A-Za-z0-9+/=]+)/);
+  if (!m) return null;
+  try { return JSON.parse(decodeURIComponent(escape(atob(m[1])))); } catch { return null; }
+};
+
+// When you go to the station, the app remembers where the item belongs and offers the paste on return.
+const PENDING = 'journey.pending';
+const setPending = (v) => { try { v ? localStorage.setItem(PENDING, JSON.stringify(v)) : localStorage.removeItem(PENDING); } catch {} };
+const getPending = () => { try { const v = JSON.parse(localStorage.getItem(PENDING) || 'null'); return v && Date.now() - v.t < 2 * 3600e3 ? v : null; } catch { return null; } };
+export function checkPendingPaste() { const p = getPending(); if (p && !document.querySelector('.sheet-back')) openMeals(p.day, p.slot, { returning: true }); }
+
+export function openMeals(day = iso(), slot = null, { returning = false } = {}) {
+  slot = slot || (day === iso() ? slotNow() : 'lunch');
   const fixed = store.fixedMeals;
-  const s = sheet(`<h2>ארוחה</h2>
-    <div class="meal-paths">
-      <a class="path main" href="${STATION_URL}" target="_blank" rel="noopener">
+  const s = sheet(`<h2>הוספה</h2>
+    <div class="seg small" data-slot>${SLOTS.map(([k, n]) => `<button data-v="${k}" class="${k === slot ? 'on' : ''}">${n.split(' ')[0]}</button>`).join('')}</div>
+    ${returning ? `<div class="return-box"><b>חזרת מהתחנה</b><p class="muted small">לוחצים כאן כדי להכניס את מה שהעתקת. אם מופיעה בועה "הדבק", לוחצים עליה.</p>
+      <button class="btn" data-paste-big>הכנסת התוצאה מהתחנה</button><button class="link" data-cancel>לא עכשיו</button></div>` : ''}
+    <div class="meal-paths ${returning ? 'hidden' : ''}">
+      <a class="path main" href="${STATION_URL}" target="_blank" rel="noopener" data-station>
         <span class="path-ic"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></span>
-        <span><b>צילום בתחנת הארוחות</b><small>נפתח בקלוד. מצלמים, מתקנים, ולוחצים "העתק"</small></span></a>
+        <span><b>צילום או תמונה מהגלריה</b><small>נפתח בתחנת הארוחות. בסוף לוחצים "העתק לג'רני" וחוזרים לכאן</small></span></a>
       <button class="path" data-paste>
         <span class="path-ic"><svg viewBox="0 0 24 24"><rect x="6" y="4" width="12" height="16" rx="2"/><path d="M9 4h6v3H9z"/></svg></span>
-        <span><b>הדבקה מהתחנה</b><small>אחרי ההעתקה, חוזרים לכאן ולוחצים</small></span></button>
+        <span><b>הדבקה מהתחנה</b><small>אם כבר העתקת תוצאה</small></span></button>
     </div>
-    <div class="paste-box hidden" data-pastebox><textarea class="ta" rows="3" placeholder="מדביקים כאן את הקוד מהתחנה" data-code dir="ltr"></textarea><button class="btn" data-parse>הוספה</button></div>
-    ${fixed.length ? `<h4 class="mt">ארוחות קבועות</h4><div class="fixed-list">${fixed.map(f => `<button class="fixed" data-fixed="${esc(f.id)}"><span>${esc(f.name)}</span><span class="num">${fmtNum(f.kcal)}</span></button>`).join('')}</div>` : `<p class="muted small mt">ארוחה שחוזרת על עצמה (למשל הבוקר הקבוע) אפשר לשמור כקבועה אחרי הצילום הראשון, ומאז היא בלחיצה אחת.</p>`}
+    <div class="paste-box hidden" data-pastebox><textarea class="ta" rows="3" placeholder="מדביקים כאן את הקוד מהתחנה (לחיצה ארוכה ואז הדבק)" data-code dir="ltr"></textarea><button class="btn" data-parse>הוספה</button></div>
+    ${fixed.length ? `<h4 class="mt">פריטים קבועים</h4><div class="fixed-chips">${fixed.map(f => `<button class="chip" data-fixed="${esc(f.id)}">${esc(f.name)} <span class="num">${fmtNum(f.kcal)}</span></button>`).join('')}</div>`
+      : `<p class="muted small mt">פריט שחוזר על עצמו (משקה חלבון, הבוקר הקבוע) שומרים כקבוע מתוך פריט קיים, ומאז הוא בלחיצה אחת.</p>`}
     <details class="quick"><summary>הערכה מהירה בלי צילום</summary>
       <input class="ta" data-qn placeholder="מה אכלת">
       <div class="inline-in"><input class="num-in num" inputmode="numeric" data-qk placeholder="קק״ל"><input class="num-in num" inputmode="numeric" data-qp placeholder="חלבון"></div>
-      <button class="btn ghost" data-quick>הוספה</button></details>`);
+      <button class="btn ghost" data-quick>הוספה</button></details>`, { onClose: () => {} });
 
+  s.el.querySelectorAll('[data-slot] button').forEach(b => b.onclick = () => { slot = b.dataset.v; s.el.querySelectorAll('[data-slot] button').forEach(x => x.classList.toggle('on', x === b)); });
   const add = async (meal, msg) => {
-    try { await addMeal({ eaten_at: whenFor(day), ...meal }); s.close(); toast(msg); }
+    try { await addMeal({ eaten_at: whenFor(day), slot, ...meal }); setPending(null); s.close(); toast(msg); }
     catch (e) { toast('לא נשמר, בדוק רשת', true); }
-  };
-  const parse = (txt) => {
-    const m = String(txt).trim().match(/JRN1:([A-Za-z0-9+/=]+)/);
-    if (!m) return null;
-    try { return JSON.parse(decodeURIComponent(escape(atob(m[1])))); } catch { return null; }
   };
   const fromCode = (txt) => {
     const p = parse(txt);
-    if (!p || !(p.kcal >= 0)) { toast('לא נמצא קוד תקין מהתחנה', true); return; }
+    if (!p || !(p.kcal >= 0)) { toast('לא נמצאה תוצאה מהתחנה. חוזרים לתחנה ולוחצים "העתק לג׳רני"', true); return false; }
     add({ source: p.src === 'label' ? 'label' : 'photo', kcal: p.kcal, kcal_low: p.lo ?? null, kcal_high: p.hi ?? null, protein: p.p ?? null, carbs: p.c ?? null, fat: p.f ?? null,
       confidence: ['high', 'medium', 'low'].includes(p.conf) ? p.conf : null, items: Array.isArray(p.items) ? p.items.slice(0, 20) : [], hidden_fat: p.fat || null },
-      `נוספה ארוחה: ${fmtNum(p.kcal)} קק״ל, ${fmtNum(p.p)} ג׳ חלבון`);
+      `נוסף ל${SLOT_NAME[slot]}: ${fmtNum(p.kcal)} קק״ל, ${fmtNum(p.p)} ג׳ חלבון`);
+    return true;
   };
-  s.el.querySelector('[data-paste]').onclick = async () => {
+  const tryClipboard = async () => {
     try { const t = await navigator.clipboard.readText(); if (parse(t)) { fromCode(t); return; } } catch {}
     s.el.querySelector('[data-pastebox]').classList.remove('hidden'); s.el.querySelector('[data-code]').focus();
   };
+  s.el.querySelector('[data-station]').onclick = () => setPending({ day, slot, t: Date.now() });
+  s.el.querySelector('[data-paste]').onclick = tryClipboard;
+  s.el.querySelector('[data-paste-big]')?.addEventListener('click', tryClipboard);
+  s.el.querySelector('[data-cancel]')?.addEventListener('click', () => { setPending(null); s.el.querySelector('.return-box').remove(); s.el.querySelector('.meal-paths').classList.remove('hidden'); });
   s.el.querySelector('[data-parse]').onclick = () => fromCode(s.el.querySelector('[data-code]').value);
   s.el.querySelectorAll('[data-fixed]').forEach(b => b.onclick = () => {
     const f = store.fixedMeals.find(x => x.id === b.dataset.fixed);
