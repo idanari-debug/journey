@@ -77,6 +77,25 @@ export async function deleteMeal(id) {
   if (error) throw error;
   store.meals = store.meals.filter(m => m.id !== id); emit();
 }
+export async function updateMeal(id, patch) {
+  const { data, error } = await sb.from('meals').update(patch).eq('id', id).select().single();
+  if (error) throw error;
+  const m = store.meals.find(x => x.id === id);
+  if (m) Object.assign(m, { ...data, kcal: num(data.kcal), protein: num(data.protein), carbs: num(data.carbs), fat: num(data.fat), kcal_low: num(data.kcal_low), kcal_high: num(data.kcal_high) });
+  emit(); return data;
+}
+export async function updateFixedMeal(id, patch) {
+  const { data, error } = await sb.from('fixed_meals').update(patch).eq('id', id).select().single();
+  if (error) throw error;
+  const f = store.fixedMeals.find(x => x.id === id);
+  if (f) Object.assign(f, { ...data, kcal: num(data.kcal), protein: num(data.protein), carbs: num(data.carbs), fat: num(data.fat) });
+  emit(); return data;
+}
+export async function removeFixedMeal(id) {
+  const { error } = await sb.from('fixed_meals').update({ active: false }).eq('id', id);
+  if (error) throw error;
+  store.fixedMeals = store.fixedMeals.filter(x => x.id !== id); emit();
+}
 export async function addFixedMeal(m) {
   const { data, error } = await sb.from('fixed_meals').insert({ ...m, user_id: store.userId }).select().single();
   if (error) throw error;

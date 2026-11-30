@@ -1,6 +1,6 @@
 // Journey — food: items grouped into meals (breakfast, lunch, dinner, snacks).
 // A meal can hold several items: two plates photographed apart, a protein shake added later, a fixed item.
-import { store, addMeal, deleteMeal, addFixedMeal, sb } from './data.js';
+import { store, addMeal, deleteMeal, addFixedMeal, updateMeal, updateFixedMeal, removeFixedMeal, sb } from './data.js';
 import { esc, iso, fmtNum, sheet, toast, hourNow } from './ui.js';
 
 export const STATION_URL = 'https://claude.ai/artifact/RXTJ8c1gmmQAaEPUGsd22Q';
@@ -15,11 +15,16 @@ const whenFor = (day) => day === iso() ? new Date().toISOString() : new Date(day
 const timeOf = (m) => new Date(m.eaten_at).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
 const titleOf = (m) => m.note || (Array.isArray(m.items) && m.items.length ? m.items.map(i => i.n || i.name).filter(Boolean).slice(0, 3).join(', ') : 'פריט');
 
+const ICON_EDIT = '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M14 6l4 4"/></svg>';
+const ICON_TRASH = '<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>';
 export function mealRow(m) {
-  return `<button class="meal-row" data-meal="${esc(m.id)}">
-    <span class="meal-time num">${esc(timeOf(m))}</span>
-    <span class="meal-name">${esc(titleOf(m))}<small>${esc(SRC[m.source] || '')}${m.confidence ? ' · ' + esc(CONF[m.confidence]) : ''}</small></span>
-    <span class="meal-k"><span class="num">${fmtNum(m.kcal)}</span><small><span class="num">${fmtNum(m.protein)}</span> ג׳ חלבון</small></span></button>`;
+  return `<div class="meal-row">
+    <button class="mr-main" data-meal="${esc(m.id)}">
+      <span class="meal-time num">${esc(timeOf(m))}</span>
+      <span class="meal-name">${esc(titleOf(m))}<small>${esc(SRC[m.source] || '')}${m.confidence ? ' · ' + esc(CONF[m.confidence]) : ''}</small></span>
+      <span class="meal-k"><span class="num">${fmtNum(m.kcal)}</span><small><span class="num">${fmtNum(m.protein)}</span> ג׳ חלבון</small></span></button>
+    <button class="ic-btn" data-edit-meal="${esc(m.id)}" aria-label="עריכה">${ICON_EDIT}</button>
+    <button class="ic-btn danger" data-del-meal="${esc(m.id)}" aria-label="מחיקה">${ICON_TRASH}</button></div>`;
 }
 
 // The day's food, grouped by meal, with a "+" on every meal.
@@ -32,9 +37,67 @@ export function mealsHtml(day, items) {
 }
 
 document.addEventListener('click', (e) => {
-  const b = e.target.closest('[data-meal]'); if (!b) return;
-  const m = store.meals.find(x => x.id === b.dataset.meal); if (m) openMealDetail(m);
+  const ed = e.target.closest('[data-edit-meal]'), dl = e.target.closest('[data-del-meal]'), b = e.target.closest('[data-meal]');
+  const find = (id) => store.meals.find(x => x.id === id);
+  if (ed) { const m = find(ed.dataset.editMeal); if (m) editItem(m, 'meal'); return; }
+  if (dl) { const m = find(dl.dataset.delMeal); if (m) confirmDelete(titleOf(m), async () => { await deleteMeal(m.id); }); return; }
+  if (b) { const m = find(b.dataset.meal); if (m) openMealDetail(m); }
 });
+
+// Delete with a clear confirmation.
+export function confirmDelete(name, run) {
+  const s = sheet(`<h2>למחוק?</h2><p>"${esc(name)}" יימחק. אי אפשר לבטל.</p>
+    <div class="btn-row"><button class="btn danger" data-yes>מחיקה</button><button class="btn ghost" data-no>ביטול</button></div>`);
+  s.el.querySelector('[data-no]').onclick = s.close;
+  s.el.querySelector('[data-yes]').onclick = async () => { try { await run(); s.close(); toast('נמחק'); } catch { toast('לא נמחק, בדוק רשת', true); } };
+}
+
+// Edit name and values of an item (kind 'meal') or a fixed item (kind 'fixed').
+function editItem(m, kind) {
+  const name = kind === 'meal' ? titleOf(m) : m.name;
+  const s = sheet(`<h2>עריכה</h2>
+    <label class="fld"><span>שם</span><input class="ta" data-n value="${esc(name)}"></label>
+    <div class="edit-grid">
+      <label class="fld"><span>קק״ל</span><input class="num-in num" inputmode="decimal" data-k value="${esc(m.kcal ?? '')}"></label>
+      <label class="fld"><span>חלבון</span><input class="num-in num" inputmode="decimal" data-p value="${esc(m.protein ?? '')}"></label>
+      <label class="fld"><span>פחמימה</span><input class="num-in num" inputmode="decimal" data-c value="${esc(m.carbs ?? '')}"></label>
+      <label class="fld"><span>שומן</span><input class="num-in num" inputmode="decimal" data-f value="${esc(m.fat ?? '')}"></label>
+    </div>
+    ${kind === 'meal' ? `<h4>שייך ל</h4><div class="seg small" data-move>${SLOTS.map(([k, n]) => `<button data-v="${k}" class="${slotOf(m) === k ? 'on' : ''}">${n.split(' ')[0]}</button>`).join('')}</div>` : ''}
+    <button class="btn" data-save>שמירה</button>`);
+  let slot = kind === 'meal' ? slotOf(m) : null;
+  s.el.querySelectorAll('[data-move] button').forEach(b => b.onclick = () => { slot = b.dataset.v; s.el.querySelectorAll('[data-move] button').forEach(x => x.classList.toggle('on', x === b)); });
+  const n = (sel) => { const v = String(s.el.querySelector(sel).value).replace(',', '.').trim(); return v === '' ? null : Number(v); };
+  s.el.querySelector('[data-save]').onclick = async () => {
+    const kcal = n('[data-k]');
+    if (!(kcal >= 0 && kcal < 5000)) { toast('מספר קלוריות לא תקין', true); return; }
+    const patch = { kcal, protein: n('[data-p]'), carbs: n('[data-c]'), fat: n('[data-f]') };
+    const nm = s.el.querySelector('[data-n]').value.trim();
+    try {
+      if (kind === 'meal') {
+        // Values typed by hand: keep the range consistent with the new number.
+        if (kcal !== m.kcal) { patch.kcal_low = Math.round(kcal * 0.9); patch.kcal_high = Math.round(kcal * 1.1); }
+        await updateMeal(m.id, { ...patch, note: nm || null, slot });
+      } else await updateFixedMeal(m.id, { ...patch, name: nm || m.name });
+      s.close(); toast('נשמר');
+    } catch { toast('לא נשמר, בדוק רשת', true); }
+  };
+}
+
+// Manage fixed items: rename, change values, remove.
+function manageFixed(onDone) {
+  const list = () => store.fixedMeals.map(f => `<div class="meal-row"><div class="mr-main static"><span class="meal-name">${esc(f.name)}<small><span class="num">${fmtNum(f.kcal)}</span> קק״ל · <span class="num">${fmtNum(f.protein)}</span> ג׳ חלבון</small></span></div>
+      <button class="ic-btn" data-edit-fixed="${esc(f.id)}" aria-label="עריכה">${ICON_EDIT}</button>
+      <button class="ic-btn danger" data-del-fixed="${esc(f.id)}" aria-label="מחיקה">${ICON_TRASH}</button></div>`).join('') || '<p class="muted small">אין פריטים קבועים.</p>';
+  const s = sheet(`<h2>פריטים קבועים</h2><div data-list>${list()}</div>`, { onClose: onDone });
+  s.el.addEventListener('click', (e) => {
+    const ed = e.target.closest('[data-edit-fixed]'), dl = e.target.closest('[data-del-fixed]');
+    const f = store.fixedMeals.find(x => x.id === (ed || dl)?.dataset[ed ? 'editFixed' : 'delFixed']);
+    if (!f) return;
+    s.close();
+    setTimeout(() => ed ? editItem(f, 'fixed') : confirmDelete(f.name, async () => { await removeFixedMeal(f.id); }), 300);
+  });
+}
 
 function openMealDetail(m) {
   const items = Array.isArray(m.items) ? m.items : [];
@@ -79,8 +142,14 @@ export function openMeals(day = iso(), slot = null, { returning = false } = {}) 
   const fixed = store.fixedMeals;
   const s = sheet(`<h2 data-title>הוספת פריט ל${SLOT_NAME[slot].split(' ')[0]}</h2>
     <div class="seg small" data-slot>${SLOTS.map(([k, n]) => `<button data-v="${k}" class="${k === slot ? 'on' : ''}">${n.split(' ')[0]}</button>`).join('')}</div>
-    ${returning ? `<div class="return-box"><b>חזרת מהתחנה</b><p class="muted small">לוחצים כאן כדי להכניס את מה שהעתקת. אם מופיעה בועה "הדבק", לוחצים עליה.</p>
-      <button class="btn" data-paste-big>הכנסת התוצאה מהתחנה</button><button class="link" data-cancel>לא עכשיו</button></div>` : ''}
+    ${returning ? `<div class="return-box">
+      <b>חזרת מהתחנה. נשאר צעד אחד:</b>
+      <label class="paste-zone" data-zone>
+        <textarea data-code-ret rows="2" dir="ltr" aria-label="הדבקת התוצאה"></textarea>
+        <span class="pz-hint"><span class="pz-ic"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#24252A" stroke-width="2" stroke-linejoin="round"><rect x="6" y="4" width="12" height="16" rx="2"/><path d="M9 4h6v3H9z"/></svg></span>נגיעה ארוכה כאן, ואז <b>הדבק</b></span>
+      </label>
+      <p class="muted small center">הפריט נכנס לבד ברגע שמדביקים. אין צורך בכפתור נוסף.</p>
+      <button class="link" data-cancel>לא עכשיו</button></div>` : ''}
     <div class="meal-paths ${returning ? 'hidden' : ''}">
       <a class="path main" href="${STATION_URL}" target="_blank" rel="noopener" data-station>
         <span class="path-ic"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></span>
@@ -89,8 +158,8 @@ export function openMeals(day = iso(), slot = null, { returning = false } = {}) 
         <span class="path-ic"><svg viewBox="0 0 24 24"><rect x="6" y="4" width="12" height="16" rx="2"/><path d="M9 4h6v3H9z"/></svg></span>
         <span><b>הדבקה מהתחנה</b><small>אם כבר העתקת תוצאה</small></span></button>
     </div>
-    <div class="paste-box hidden" data-pastebox><textarea class="ta" rows="3" placeholder="מדביקים כאן את הקוד מהתחנה (לחיצה ארוכה ואז הדבק)" data-code dir="ltr"></textarea><button class="btn" data-parse>הוספה</button></div>
-    ${fixed.length ? `<h4 class="mt">פריטים קבועים</h4><div class="fixed-chips">${fixed.map(f => `<button class="chip" data-fixed="${esc(f.id)}">${esc(f.name)} <span class="num">${fmtNum(f.kcal)}</span></button>`).join('')}</div>`
+    <div class="paste-box hidden" data-pastebox><label class="paste-zone"><textarea data-code rows="2" dir="ltr" aria-label="הדבקת התוצאה"></textarea><span class="pz-hint"><span class="pz-ic"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#24252A" stroke-width="2" stroke-linejoin="round"><rect x="6" y="4" width="12" height="16" rx="2"/><path d="M9 4h6v3H9z"/></svg></span>נגיעה ארוכה כאן, ואז <b>הדבק</b></span></label><button class="btn ghost" data-parse>הוספה</button></div>
+    ${fixed.length ? `<div class="card-h mt"><h4>פריטים קבועים</h4><button class="link small-link" data-manage>עריכה</button></div><div class="fixed-chips">${fixed.map(f => `<button class="chip" data-fixed="${esc(f.id)}">${esc(f.name)} <span class="num">${fmtNum(f.kcal)}</span></button>`).join('')}</div>`
       : `<p class="muted small mt">פריט שחוזר על עצמו (משקה חלבון, הבוקר הקבוע) שומרים כקבוע מתוך פריט קיים, ומאז הוא בלחיצה אחת.</p>`}
     <details class="quick"><summary>הערכה מהירה בלי צילום</summary>
       <input class="ta" data-qn placeholder="מה אכלת">
@@ -119,7 +188,14 @@ export function openMeals(day = iso(), slot = null, { returning = false } = {}) 
   };
   s.el.querySelector('[data-station]').onclick = () => setPending({ day, slot, t: Date.now() });
   s.el.querySelector('[data-paste]').onclick = tryClipboard;
-  s.el.querySelector('[data-paste-big]')?.addEventListener('click', tryClipboard);
+  s.el.querySelector('[data-manage]')?.addEventListener('click', () => { s.close(); setTimeout(() => manageFixed(), 300); });
+  // Paste anywhere it lands: as soon as a valid result is in the field, it is added.
+  s.el.querySelectorAll('[data-code],[data-code-ret]').forEach(t => {
+    const go = () => setTimeout(() => { if (parse(t.value)) fromCode(t.value); else if (t.value.trim().length > 20) toast('זה לא נראה כמו תוצאה מהתחנה. חוזרים לתחנה ולוחצים "העתק לג׳רני"', true); }, 30);
+    t.addEventListener('paste', go); t.addEventListener('input', go);
+    t.addEventListener('focus', () => t.closest('.paste-zone')?.classList.add('active'));
+    t.addEventListener('blur', () => { if (!t.value) t.closest('.paste-zone')?.classList.remove('active'); });
+  });
   s.el.querySelector('[data-cancel]')?.addEventListener('click', () => { setPending(null); s.el.querySelector('.return-box').remove(); s.el.querySelector('.meal-paths').classList.remove('hidden'); });
   s.el.querySelector('[data-parse]').onclick = () => fromCode(s.el.querySelector('[data-code]').value);
   s.el.querySelectorAll('[data-fixed]').forEach(b => b.onclick = () => {
