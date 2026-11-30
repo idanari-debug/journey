@@ -42,3 +42,27 @@ button{font:inherit;color:inherit}
 .enter{animation:enter .35s cubic-bezier(.2,.8,.2,1)}
 @keyframes enter{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.enter{animation:none}.splash{transition:none}}
+
+/* auth */
+.tabbar[hidden]{display:none}
+.auth{display:flex;flex-direction:column;align-items:center;gap:10px;padding-top:24px}
+.auth-logo{border-radius:16px;box-shadow:0 10px 26px rgba(0,0,0,.3)}
+.auth .wordmark{font-size:14px;color:var(--muted);margin-bottom:12px}
+.auth-form{width:100%;max-width:400px;background:var(--surface);border-radius:var(--radius);padding:20px;display:flex;flex-direction:column;gap:12px}
+.auth-title{font-size:22px;margin:0 0 2px}
+.auth-note{color:var(--muted);font-size:14px;line-height:1.6;margin:0}
+.auth-steps{color:var(--muted);font-size:14px;line-height:1.6;margin:0;padding-inline-start:20px}
+.fld{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--muted)}
+.fld input{background:var(--surface-2);border:1px solid var(--line);color:var(--text);border-radius:12px;padding:13px 14px;font:inherit;font-size:16px;text-align:right}
+.fld input:focus{outline:2px solid var(--accent);outline-offset:1px}
+.fld input.code{font-family:var(--mono);font-size:26px;letter-spacing:8px;text-align:center}
+.auth-err{color:var(--bad);font-size:14px;min-height:1px}
+.btn{display:block;width:100%;border:0;border-radius:14px;padding:15px;font-size:16px;font-weight:600;cursor:pointer;background:var(--accent);color:#24252A;text-align:center;text-decoration:none}
+.btn:disabled{opacity:.5}
+.btn.ghost{background:var(--surface-2);color:var(--text);font-weight:500}
+.link{background:none;border:0;color:var(--accent-2);font-size:14px;padding:6px;cursor:pointer}
+.auth-more{font-size:13px;color:var(--muted)}
+.auth-more summary{cursor:pointer;padding:4px 0}
+.qr{display:block;width:180px;height:180px;background:#fff;border-radius:12px;padding:8px;margin:10px auto}
+.secret{background:var(--surface-2);border-radius:10px;padding:10px;font-size:13px;word-break:break-all;text-align:center;margin-top:6px}
+.out-btn{float:left;background:var(--surface);border:0;border-radius:20px;padding:7px 14px;font-size:13px;color:var(--muted);cursor:pointer;margin-top:10px}

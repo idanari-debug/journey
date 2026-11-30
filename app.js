@@ -1,6 +1,9 @@
-// Journey — app shell. Screens are placeholders until data and cloud are wired in.
+// Journey — app shell. Screens are placeholders until data is wired in.
+import { ensureSignedIn, signOut } from './auth.js';
+
 const view = document.getElementById('view');
-const tabs = [...document.querySelectorAll('.tabbar button')];
+const tabbar = document.querySelector('.tabbar');
+const tabs = [...tabbar.querySelectorAll('button')];
 
 const screens = {
   today: {
@@ -35,6 +38,7 @@ function render(name) {
   const s = screens[name] || screens.today;
   view.className = 'view enter' + (s.topo ? ' topo' : '');
   view.innerHTML = `
+    ${name === 'today' ? '<button class="out-btn" data-out>יציאה</button>' : ''}
     <h1 class="screen-title">${s.title}</h1>
     <p class="screen-sub">${s.sub}</p>
     <section class="card empty">
@@ -46,6 +50,7 @@ function render(name) {
     t.classList.toggle('on', on);
     if (on) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current');
   });
+  view.querySelector('[data-out]')?.addEventListener('click', signOut);
   try { localStorage.setItem('journey.tab', name); } catch (e) {}
   view.focus({ preventScroll: true });
   window.scrollTo(0, 0);
@@ -53,11 +58,21 @@ function render(name) {
 
 tabs.forEach(t => t.addEventListener('click', () => render(t.dataset.tab)));
 
-let start = 'today';
-try { start = localStorage.getItem('journey.tab') || 'today'; } catch (e) {}
-render(start);
-
-requestAnimationFrame(() => setTimeout(() => document.getElementById('splash').classList.add('gone'), 600));
+async function boot() {
+  tabbar.hidden = true;
+  setTimeout(() => document.getElementById('splash').classList.add('gone'), 600);
+  try {
+    await ensureSignedIn(view);
+  } catch (e) {
+    view.innerHTML = '<section class="card empty">אין חיבור לענן כרגע. בדוק רשת ונסה שוב.</section>';
+    return;
+  }
+  tabbar.hidden = false;
+  let start = 'today';
+  try { start = localStorage.getItem('journey.tab') || 'today'; } catch (e) {}
+  render(start);
+}
+boot();
 
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
