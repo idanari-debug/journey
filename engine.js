@@ -4,10 +4,13 @@ import { iso, shiftDay, daysBetween } from './ui.js';
 
 export const REGIONS = [
   { key: 'coast', name: 'החוף', from: 0, img: 'assets/world/1-coast.jpg' },
-  { key: 'hills', name: 'הגבעות', from: 4, img: 'assets/world/2-hills.jpg' },
-  { key: 'crater', name: 'המכתש', from: 8, img: 'assets/world/3-crater.jpg' },
-  { key: 'summit', name: 'הפסגה', from: 12, img: 'assets/world/4-summit.jpg' }
+  { key: 'hills', name: 'הגבעות', from: 2, img: 'assets/world/2-hills.jpg' },
+  { key: 'crater', name: 'המכתש', from: 6, img: 'assets/world/3-crater.jpg' },
+  { key: 'summit', name: 'הפסגה', from: 9, img: 'assets/world/4-summit.jpg' }
 ];
+// Which region a station belongs to. Follows the illustrated map (stations evenly spaced along its road).
+// Display only: the index and the station thresholds (every 100/12 points) never depend on it.
+export const regionOfStation = (s) => s >= REGIONS[3].from ? 3 : s >= REGIONS[2].from ? 2 : s >= REGIONS[1].from ? 1 : 0;
 export const STATIONS = 12;
 const W = { waist: 0.40, belly: 0.25, weight: 0.20, bf: 0.15 };
 
@@ -113,7 +116,7 @@ export function journeyIndex() {
   for (const k of keys) { comps[k].weight = W[k] / wsum; comps[k].progress = clamp(comps[k].raw); idx += comps[k].progress * comps[k].weight; }
   const index = Math.round(idx * 1000) / 10;
   const station = Math.min(STATIONS, Math.floor(index * STATIONS / 100 + 1e-9));
-  const regionIdx = station >= 12 ? 3 : station >= 8 ? 2 : station >= 4 ? 1 : 0;
+  const regionIdx = regionOfStation(station);
   const nextStationAt = station >= STATIONS ? 100 : Math.ceil((station + 1) * 100 / STATIONS * 10) / 10;
   return { index, station, regionIdx, region: REGIONS[regionIdx], comps, capped, nextStationAt, measuredWeeks: wk.length };
 }

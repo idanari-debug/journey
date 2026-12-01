@@ -23,16 +23,17 @@ async function secrets() {
 
 async function pushTo(userId: string, payload: Record<string, unknown>, S: Record<string, string>) {
   const { data: subs } = await db.from('push_subscriptions').select('*').eq('user_id', userId);
-  let ok = 0;
+  let ok = 0; const statuses: (number | string)[] = [];
   for (const s of subs || []) {
     try {
       const st = await sendPush(s, payload, { jwk: JSON.parse(S.vapid_jwk), pub: S.vapid_pub, subject: APP });
+      statuses.push(st);
       if (st === 404 || st === 410) await db.from('push_subscriptions').delete().eq('id', s.id);
       else if (st < 300) ok++;
       else console.log('push status', st);
-    } catch (e) { console.log('push error', String(e)); }
+    } catch (e) { statuses.push('error'); console.log('push error', String(e)); }
   }
-  return { subs: subs?.length || 0, ok };
+  return { subs: subs?.length || 0, ok, statuses };
 }
 
 // Claim a slot for today; true only the first time.
@@ -115,7 +116,10 @@ Deno.serve(async (req) => {
   for (const uid of [...new Set((users || []).map(u => u.user_id))]) {
     for (const n of await dueFor(uid, L)) {
       if (!(await claim(uid, L.day, n.slot))) continue;
-      sent.push({ slot: n.slot, ...(await pushTo(uid, { title: n.title, body: n.body, tag: n.slot, url: n.url }, S)) });
+      const r = await pushTo(uid, { title: n.title, body: n.body, tag: n.slot, url: n.url }, S);
+      // Delivery record: what Apple's push service answered, so a missing reminder can be traced.
+      await db.from('notify_log').update({ result: r }).eq('user_id', uid).eq('day', L.day).eq('slot', n.slot);
+      sent.push({ slot: n.slot, ...r });
     }
   }
   return Response.json({ at: L, sent });

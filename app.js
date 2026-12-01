@@ -8,6 +8,7 @@ import { renderSettings } from './settings.js';
 import { checkPendingPaste } from './meals.js';
 import { openMeasure } from './measure.js';
 import { refreshPush } from './push.js';
+import { sorting } from './ui.js';
 
 const view = document.getElementById('view');
 const tabbar = document.querySelector('.tabbar');
@@ -39,7 +40,7 @@ function rerender() { go(current, { keepScroll: true }); }
 setRerender(rerender);
 
 // Live: re-render when data changes, but never under the user's fingers (open sheet or focused field).
-const busy = () => document.querySelector('.sheet-back') || (document.activeElement && view.contains(document.activeElement) && /INPUT|TEXTAREA/.test(document.activeElement.tagName));
+const busy = () => sorting || document.querySelector('.sheet-back') || (document.activeElement && view.contains(document.activeElement) && /INPUT|TEXTAREA/.test(document.activeElement.tagName));
 let t;
 onChange(() => { clearTimeout(t); t = setTimeout(() => { if (busy()) dirty = true; else rerender(); }, 380); });
 document.addEventListener('sheet-closed', () => { if (dirty) { dirty = false; rerender(); } });
@@ -86,3 +87,7 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController && !reloaded && !document.querySelector('.sheet-back')) { reloaded = true; location.reload(); } });
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
 }
+
+// Opening the app clears the reminder badge on the icon.
+const clearBadge = () => { try { navigator.clearAppBadge?.(); } catch {} };
+clearBadge(); document.addEventListener('visibilitychange', () => { if (!document.hidden) clearBadge(); });

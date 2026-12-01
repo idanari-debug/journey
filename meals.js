@@ -17,8 +17,10 @@ const titleOf = (m) => m.note || (Array.isArray(m.items) && m.items.length ? m.i
 
 const ICON_EDIT = '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M14 6l4 4"/></svg>';
 const ICON_TRASH = '<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>';
+const ICON_GRIP = '<svg viewBox="0 0 24 24"><circle cx="9" cy="7" r="1.4"/><circle cx="15" cy="7" r="1.4"/><circle cx="9" cy="12" r="1.4"/><circle cx="15" cy="12" r="1.4"/><circle cx="9" cy="17" r="1.4"/><circle cx="15" cy="17" r="1.4"/></svg>';
 export function mealRow(m) {
-  return `<div class="meal-row">
+  return `<div class="meal-row" data-row="${esc(m.id)}">
+    <span class="mr-grip" data-grip="${esc(m.id)}" aria-label="גרירה לארוחה אחרת">${ICON_GRIP}</span>
     <button class="mr-main" data-meal="${esc(m.id)}">
       <span class="meal-time num">${esc(timeOf(m))}</span>
       <span class="meal-name">${esc(titleOf(m))}<small>${esc(SRC[m.source] || '')}${m.confidence ? ' · ' + esc(CONF[m.confidence]) : ''}</small></span>
@@ -30,7 +32,7 @@ export function mealRow(m) {
 // The day's food, grouped by meal, with a "+" on every meal.
 export function mealsHtml(day, items) {
   const groups = SLOTS.map(([k, name]) => ({ k, name, list: items.filter(m => slotOf(m) === k) }));
-  return groups.map(g => `<div class="meal-group ${g.list.length ? '' : 'is-empty'}">
+  return groups.map(g => `<div class="meal-group ${g.list.length ? '' : 'is-empty'}" data-drop="${g.k}">
       <div class="mg-h"><b>${g.name}</b>${g.list.length ? `<span class="muted small"><span class="num">${fmtNum(g.list.reduce((s, m) => s + (m.kcal || 0), 0))}</span> קק״ל · <span class="num">${fmtNum(g.list.reduce((s, m) => s + (m.protein || 0), 0))}</span> ג׳ חלבון</span>` : ''}
         <button class="mg-add" data-add-slot="${g.k}" aria-label="הוספת פריט ל${g.name}">+ פריט</button></div>
       ${g.list.map(mealRow).join('')}</div>`).join('');
@@ -43,6 +45,37 @@ document.addEventListener('click', (e) => {
   if (dl) { const m = find(dl.dataset.delMeal); if (m) confirmDelete(titleOf(m), async () => { await deleteMeal(m.id); }); return; }
   if (b) { const m = find(b.dataset.meal); if (m) openMealDetail(m); }
 });
+
+// Drag a meal by its grip onto another meal of the day (e.g. dinner → lunch). Saved on release.
+let mdrag = null;
+document.addEventListener('pointerdown', (e) => {
+  const g = e.target.closest('[data-grip]'); if (!g) return;
+  const row = g.closest('.meal-row'), r = row.getBoundingClientRect();
+  e.preventDefault(); g.setPointerCapture(e.pointerId);
+  mdrag = { id: g.dataset.grip, row, g, y0: e.clientY, x0: e.clientX, from: row.closest('[data-drop]')?.dataset.drop, over: null };
+  row.classList.add('dragging'); document.body.classList.add('meal-dragging');
+});
+document.addEventListener('pointermove', (e) => {
+  if (!mdrag) return;
+  mdrag.row.style.transform = `translate(${e.clientX - mdrag.x0}px, ${e.clientY - mdrag.y0}px)`;
+  mdrag.row.style.pointerEvents = 'none';
+  const grp = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-drop]');
+  mdrag.row.style.pointerEvents = '';
+  document.querySelectorAll('[data-drop].drop-on').forEach(x => x !== grp && x.classList.remove('drop-on'));
+  if (grp && grp.dataset.drop !== mdrag.from) grp.classList.add('drop-on');
+  mdrag.over = grp?.dataset.drop || null;
+});
+const mend = async () => {
+  if (!mdrag) return;
+  const { id, row, over, from } = mdrag; mdrag = null;
+  row.classList.remove('dragging'); row.style.transform = ''; document.body.classList.remove('meal-dragging');
+  document.querySelectorAll('[data-drop].drop-on').forEach(x => x.classList.remove('drop-on'));
+  if (!over || over === from) return;
+  const target = document.querySelector(`[data-drop="${over}"]`); target?.append(row); // move now, the save follows
+  try { await updateMeal(id, { slot: over }); toast(`הועבר ל${SLOT_NAME[over].split(' ')[0]}`); }
+  catch { toast('לא הועבר, בדוק רשת', true); }
+};
+document.addEventListener('pointerup', mend); document.addEventListener('pointercancel', mend);
 
 // Delete with a clear confirmation.
 export function confirmDelete(name, run) {
@@ -137,6 +170,12 @@ const setPending = (v) => { try { v ? localStorage.setItem(PENDING, JSON.stringi
 const getPending = () => { try { const v = JSON.parse(localStorage.getItem(PENDING) || 'null'); return v && Date.now() - v.t < 2 * 3600e3 ? v : null; } catch { return null; } };
 export function checkPendingPaste() { const p = getPending(); if (p && !document.querySelector('.sheet-back')) openMeals(p.day, p.slot, { returning: true }); }
 
+// Fixed items, the ones he uses most first.
+const byUse = (list) => {
+  const n = {}; for (const m of store.meals) if (m.fixed_meal_id) n[m.fixed_meal_id] = (n[m.fixed_meal_id] || 0) + 1;
+  return list.slice().sort((a, b) => (n[b.id] || 0) - (n[a.id] || 0) || String(a.name).localeCompare(String(b.name), 'he'));
+};
+
 export function openMeals(day = iso(), slot = null, { returning = false } = {}) {
   slot = slot || (day === iso() ? slotNow() : 'lunch');
   const fixed = store.fixedMeals;
@@ -159,7 +198,12 @@ export function openMeals(day = iso(), slot = null, { returning = false } = {}) 
         <span><b>הדבקה מהתחנה</b><small>אם כבר העתקת תוצאה</small></span></button>
     </div>
     <div class="paste-box hidden" data-pastebox><label class="paste-zone"><textarea data-code rows="2" dir="ltr" aria-label="הדבקת התוצאה"></textarea><span class="pz-hint"><span class="pz-ic"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#24252A" stroke-width="2" stroke-linejoin="round"><rect x="6" y="4" width="12" height="16" rx="2"/><path d="M9 4h6v3H9z"/></svg></span>נגיעה ארוכה כאן, ואז <b>הדבק</b></span></label><button class="btn ghost" data-parse>הוספה</button></div>
-    ${fixed.length ? `<div class="card-h mt"><h4>פריטים קבועים</h4><button class="link small-link" data-manage>עריכה</button></div><div class="fixed-chips">${fixed.map(f => `<button class="chip" data-fixed="${esc(f.id)}">${esc(f.name)} <span class="num">${fmtNum(f.kcal)}</span></button>`).join('')}</div>`
+    ${fixed.length ? `<div class="fx-head mt"><h4>פריטים קבועים <span class="muted small num">${fixed.length}</span></h4><button class="link small-link" data-manage>עריכה</button></div>
+      ${fixed.length > 6 ? `<input class="ta fx-search" data-fx-search placeholder="חיפוש פריט קבוע" aria-label="חיפוש פריט קבוע">` : ''}
+      <div class="fx-grid">${byUse(fixed).map(f => `<button class="fx" data-fixed="${esc(f.id)}" data-fx-name="${esc(String(f.name).toLowerCase())}">
+        <span class="fx-n">${esc(f.name)}</span>
+        <span class="fx-m"><span><b class="num">${fmtNum(f.kcal)}</b> קק״ל</span><span><b class="num">${fmtNum(f.protein)}</b> ג׳ חלבון</span></span>
+        <span class="fx-plus" aria-hidden="true">+</span></button>`).join('')}</div>`
       : `<p class="muted small mt">פריט שחוזר על עצמו (משקה חלבון, הבוקר הקבוע) שומרים כקבוע מתוך פריט קיים, ומאז הוא בלחיצה אחת.</p>`}
     <details class="quick"><summary>הערכה מהירה בלי צילום</summary>
       <input class="ta" data-qn placeholder="מה אכלת">
@@ -198,7 +242,12 @@ export function openMeals(day = iso(), slot = null, { returning = false } = {}) 
   });
   s.el.querySelector('[data-cancel]')?.addEventListener('click', () => { setPending(null); s.el.querySelector('.return-box').remove(); s.el.querySelector('.meal-paths').classList.remove('hidden'); });
   s.el.querySelector('[data-parse]').onclick = () => fromCode(s.el.querySelector('[data-code]').value);
+  s.el.querySelector('[data-fx-search]')?.addEventListener('input', (e) => {
+    const q = e.target.value.trim().toLowerCase();
+    s.el.querySelectorAll('.fx').forEach(b => { b.hidden = q && !b.dataset.fxName.includes(q); });
+  });
   s.el.querySelectorAll('[data-fixed]').forEach(b => b.onclick = () => {
+    b.classList.add('added');
     const f = store.fixedMeals.find(x => x.id === b.dataset.fixed);
     add({ source: 'fixed', fixed_meal_id: f.id, kcal: f.kcal, protein: f.protein, carbs: f.carbs, fat: f.fat, items: f.items || [], note: f.name, confidence: 'high' }, `נוסף: ${f.name}`);
   });

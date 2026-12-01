@@ -18,7 +18,7 @@ export function renderWorld(view, { embedded = false } = {}) {
           <div class="region-img"><div class="dio-wrap" style="animation-delay:-${((performance.now() / 1000) % 6).toFixed(2)}s"><img src="${r.img}" alt="" class="dio"></div><div class="fog"></div></div>
           <div class="region-info">
             <h2>${esc(r.name)}</h2>
-            <div class="muted small">${here ? 'אתה כאן' : open ? 'עברת' : i === 3 ? 'היעד: תחנה 12' : `נפתח בתחנה <span class="num">${r.from}</span>`}</div>
+            <div class="muted small">${here ? 'אתה כאן' : open ? 'עברת' : `נפתח בתחנה <span class="num">${r.from}</span>`}</div>
           </div>
           ${open ? '' : '<svg class="lock" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>'}
         </article>`;

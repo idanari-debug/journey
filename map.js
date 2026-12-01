@@ -3,18 +3,19 @@
 // are in colour; what is ahead is black and white, with the road still visible. When the index moves
 // past a station the colour runs along the road, and a new region fills with colour in one wave.
 // Complete days since the last measurement leave footprints ahead of you; they never move the marker.
-import { journeyIndex, goals, REGIONS, isCompleteDay, lastMeasureDate, weekStart, weekReport, daySupplies } from './engine.js';
+import { journeyIndex, goals, REGIONS, regionOfStation, isCompleteDay, lastMeasureDate, weekStart, weekReport, daySupplies } from './engine.js';
 import { store as data } from './data.js';
 import { esc, fmtNum, fmtDay, iso, shiftDay, daysBetween, sheet, reduced, hourNow } from './ui.js';
 
-// One illustrated world (assets/world/map.jpg, 920 x 2620): summit on top, then crater, hills, coast at the bottom.
+// One illustrated world (assets/world/map.jpg, 900 x 2510, the island centred): summit on top, then crater, hills, coast at the bottom.
 // ROAD traces the real road in the picture (image pixels, from the beach up to the peak), snapped to the road's colour.
 // ST = where each station sits along the road (arc length): 0 is the start on the beach, 12 the summit flag.
+// Regions by station (engine.js regionOfStation): coast 0-1, hills 2-5, crater 6-8, summit 9-12.
 // BANDS = image y where the regions meet (summit | crater | hills | coast).
-const MW = 920, MH = 2620, MAP_IMG = 'assets/world/map.jpg';
-const ROAD = [[513,2079],[502,2061],[476,2035],[448,2006],[442,1982],[467,1965],[525,1954],[601,1946],[664,1927],[686,1900],[663,1873],[603,1850],[535,1834],[489,1819],[453,1795],[421,1768],[416,1751],[448,1733],[514,1709],[599,1696],[687,1689],[751,1671],[772,1647],[762,1626],[725,1605],[663,1584],[596,1564],[536,1543],[473,1515],[398,1490],[334,1467],[304,1442],[315,1417],[370,1393],[460,1377],[557,1364],[629,1343],[661,1316],[656,1288],[607,1258],[527,1232],[463,1213],[414,1195],[364,1175],[328,1150],[314,1123],[325,1098],[366,1074],[429,1047],[501,1018],[573,990],[637,971],[684,954],[711,934],[717,912],[700,890],[658,866],[604,846],[549,820],[496,785],[454,757],[425,735],[411,718],[420,696],[459,670],[525,652],[602,635],[669,609],[700,582],[693,560],[653,543],[578,528],[499,515],[433,504],[375,486],[337,462],[329,440],[356,417],[422,396],[505,374],[578,347],[621,322],[632,293],[612,242],[572,179],[530,115]];
-const ST = [0, 139.8, 248.6, 357.4, 520.3, 981.9, 1443.4, 1905.0, 2132.9, 2468.9, 2804.9, 3140.9, 4563.3];
-const BANDS = [0, 735, 1285, 1900, MH]; // tops of summit, crater, hills, coast, bottom
+const MW = 900, MH = 2510, MAP_IMG = 'assets/world/map.jpg';
+const ROAD = [[456,2069],[445,2051],[419,2025],[391,1996],[385,1972],[410,1955],[468,1944],[544,1936],[607,1917],[629,1890],[606,1863],[546,1840],[478,1824],[432,1809],[396,1785],[364,1758],[359,1741],[391,1723],[457,1699],[542,1686],[630,1679],[694,1661],[715,1637],[705,1616],[668,1595],[606,1574],[539,1554],[479,1533],[416,1505],[341,1480],[277,1457],[247,1432],[258,1407],[313,1383],[403,1367],[500,1354],[572,1333],[604,1306],[599,1278],[550,1248],[470,1222],[406,1203],[357,1185],[307,1165],[271,1140],[257,1113],[268,1088],[309,1064],[372,1037],[444,1008],[516,980],[580,961],[627,944],[654,924],[660,902],[643,880],[601,856],[547,836],[492,810],[439,775],[397,747],[368,725],[354,708],[363,686],[402,660],[468,642],[545,625],[612,599],[643,572],[636,550],[596,533],[521,518],[442,505],[376,494],[318,476],[280,452],[272,430],[299,407],[365,386],[448,364],[521,337],[564,312],[575,283],[555,232],[515,169],[473,105]];
+const ST = [0.0, 279.2, 760.6, 1140.9, 1521.2, 1901.5, 2281.7, 2662.0, 3042.3, 3422.6, 3802.9, 4183.2, 4563.5]; // evenly spaced along the road, each kept inside its region
+const BANDS = [0, 725, 1275, 1890, MH]; // tops of summit, crater, hills, coast, bottom
 const BAND_OF = { 3: [0, 1], 2: [1, 2], 1: [2, 3], 0: [3, 4] }; // region index -> its band
 const ORDER = [3, 2, 1, 0]; // top to bottom: summit, crater, hills, coast
 const CUM = ROAD.reduce((a, p, i) => (a.push(i ? a[i - 1] + Math.hypot(p[0] - ROAD[i - 1][0], p[1] - ROAD[i - 1][1]) : 0), a), []);
@@ -114,7 +115,7 @@ export function mapHtml() {
   const regionState = (r) => r < J.regionIdx ? 'passed' : r === J.regionIdx ? 'current' : 'ahead';
   const seenRegion = store('journey.seenRegion', J.regionIdx);
   return `<section class="jmap-wrap">
-    <div class="jmap ${dusk() ? 'dusk' : ''}" data-from="${from}" data-to="${pos}">
+    <div class="jmap ${dusk() ? 'dusk' : ''}" data-from="${from}" data-to="${pos}"><div class="jm-world">
       ${ORDER.map(r => { const [t, b] = BAND_OF[r].map(k => BANDS[k]); return `<div class="jm-region ${regionState(r)} ${r > seenRegion && r <= J.regionIdx ? 'reveal' : ''}" data-r="${r}" style="clip-path:inset(${pctY(t)}% 0 ${Math.max(0, 99.8 - pctY(b)).toFixed(2)}% 0)"><img src="${MAP_IMG}" alt=""><span class="jm-name" style="top:calc(${pctY(t)}% + 14px)">${esc(REGIONS[r].name)}</span></div>`; }).join('')}
       <svg class="jm-road" viewBox="0 0 ${MW} ${MH}" preserveAspectRatio="none" aria-hidden="true">
         <defs>
@@ -128,18 +129,25 @@ export function mapHtml() {
       </svg>
       ${PTS.map((p, s) => s === 0 ? '' : `<button class="jm-st ${s <= J.station ? 'done' : ''} ${s === 12 ? 'top' : ''}" style="left:${pctX(p[0])}%;top:${pctY(p[1])}%" data-st="${s}" aria-label="תחנה ${s}">${s === 12 ? '<svg viewBox="0 0 24 24"><path d="M6 21V4l11 4-11 4"/></svg>' : s}</button>`).join('')}
       <div class="jm-me ${here[0] > MW / 2 ? 'lbl-l' : 'lbl-r'}" style="left:${pctX(here[0])}%;top:${pctY(here[1])}%"><i></i><span>אתה כאן</span></div>
-    </div>
-    <div class="card jm-next">
+    </div></div>
+  </section>`;
+}
+
+// The cards under the map, by key, so the journey screen can order them as he likes.
+export function journeyCards() {
+  const J = journeyIndex(), fp = footprints(), nxt = nextNeed(J);
+  return {
+    next: `<div class="card jm-next">
       ${J.measuredWeeks === 0 ? `<b>נקודת ההתחלה</b><p class="muted small">המיקום זז רק ממדידה. אחרי המדידה השבועית הראשונה תראה את הדרך מתחילה להיצבע.</p>`
       : nxt ? `<div class="jm-next-h"><b>הבא: תחנה <span class="num">${J.station + 1}</span></b><span class="muted small">עוד <span class="num">${fmtNum(nxt.pts, 1)}</span> נקודות</span></div>
         <div class="bar"><i style="--w:${Math.round(Math.max(0, Math.min(1, 1 - nxt.pts / (100 / 12))) * 100)}%"></i></div>
         <p class="muted small">${nxt.cm != null ? `מה יזיז אותך לשם: בערך <b class="num">${fmtNum(nxt.cm, 1)}</b> ס״מ פחות במותניים, או שילוב של מותניים, בטן ומשקל.` : 'מה יזיז אותך לשם: המדידה השבועית של המותניים והבטן.'} רק מדידה מזיזה את הנקודה.</p>`
       : `<b>הגעת לפסגה</b><p class="muted small">היעד הושג. מכאן שומרים עליו.</p>`}
       ${fp.length ? `<p class="small jm-fp-line"><span class="jm-fp-dot"></span><span>${fp.length === 1 ? 'יום שלם אחד' : `${fp.length} ימים שלמים`} מאז המדידה האחרונה, וכל אחד השאיר עקבה על הדרך. המדידה הבאה תקבע כמה התקדמת.</span></p>` : ''}
-    </div>
-    ${weekStretch()}
-    ${trustCard()}
-  </section>`;
+    </div>`,
+    week: weekStretch(),
+    trust: trustCard()
+  };
 }
 
 // After the map is in the page: draw the reveal, centre on the marker, wire the stations.
@@ -173,7 +181,7 @@ export function bindMap(view, { entering }) {
   m.querySelectorAll('.jm-st').forEach(b => b.onclick = () => stationSheet(Number(b.dataset.st), J, dates));
 }
 
-function regionOf(s) { return s >= 12 ? 3 : s >= 8 ? 2 : s >= 4 ? 1 : 0; }
+const regionOf = regionOfStation;
 
 function stationSheet(s, J, dates) {
   const r = REGIONS[regionOf(s)], at = Math.round(s * 100 / 12 * 10) / 10;

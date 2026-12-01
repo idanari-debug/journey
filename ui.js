@@ -61,3 +61,74 @@ export function lineChart(points, { goal, h = 140, unit = '', digits = 1 } = {})
     <text x="${X(last.x)}" y="${Y(last.y) - 9}" class="chart-lbl strong" text-anchor="middle">${fmtNum(last.y, digits)}</text>
   </svg>`;
 }
+
+// ---- Personal order by dragging -------------------------------------------------------------
+// Saved per screen on this device. Unknown keys keep their default place at the end.
+export const savedOrder = (name, keys) => {
+  let o = []; try { o = JSON.parse(localStorage.getItem('journey.order.' + name) || '[]'); } catch {}
+  return [...o.filter(k => keys.includes(k)), ...keys.filter(k => !o.includes(k))];
+};
+const saveOrder = (name, keys) => { try { localStorage.setItem('journey.order.' + name, JSON.stringify(keys)); } catch {} };
+export let sorting = false; // while true the app does not re-render under the finger
+
+// Edit mode on a container of [data-key] items: each item is dragged by its whole body
+// (grid or list alike). A "סיום" press, or onDone, ends it and saves the order.
+export function editOrder(container, name, { onDone } = {}) {
+  sorting = true;
+  container.classList.add('editing');
+  const items = () => [...container.querySelectorAll(':scope > [data-key]')];
+  let drag = null;
+  const down = (e) => {
+    const it = e.target.closest('[data-key]'); if (!it || it.parentElement !== container) return;
+    e.preventDefault();
+    const r = it.getBoundingClientRect();
+    drag = { it, gx: e.clientX - r.left, gy: e.clientY - r.top, tx: 0, ty: 0, id: e.pointerId };
+    it.setPointerCapture(e.pointerId); it.classList.add('dragging');
+  };
+  const move = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const { it } = drag;
+    it.style.pointerEvents = 'none';
+    const under = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-key]');
+    it.style.pointerEvents = '';
+    if (under && under !== it && under.parentElement === container) {
+      const list = items(), a = list.indexOf(it), b = list.indexOf(under);
+      under.insertAdjacentElement(a < b ? 'afterend' : 'beforebegin', it);
+    }
+    // keep the item under the finger wherever its slot now is
+    const r = it.getBoundingClientRect(), nx = r.left - drag.tx, ny = r.top - drag.ty;
+    drag.tx = e.clientX - drag.gx - nx; drag.ty = e.clientY - drag.gy - ny;
+    it.style.transform = `translate(${drag.tx}px, ${drag.ty}px)`;
+  };
+  const up = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    drag.it.classList.remove('dragging'); drag.it.style.transform = '';
+    drag = null; saveOrder(name, items().map(x => x.dataset.key));
+  };
+  container.addEventListener('pointerdown', down); container.addEventListener('pointermove', move);
+  container.addEventListener('pointerup', up); container.addEventListener('pointercancel', up);
+  const block = (e) => { if (container.classList.contains('editing')) { e.preventDefault(); e.stopPropagation(); } };
+  container.addEventListener('click', block, true);
+  return function done() {
+    sorting = false; container.classList.remove('editing');
+    container.removeEventListener('pointerdown', down); container.removeEventListener('pointermove', move);
+    container.removeEventListener('pointerup', up); container.removeEventListener('pointercancel', up);
+    setTimeout(() => container.removeEventListener('click', block, true), 0);
+    saveOrder(name, items().map(x => x.dataset.key));
+    onDone?.();
+  };
+}
+
+export const ICON_ORDER = '<svg viewBox="0 0 24 24"><circle cx="9" cy="6" r="1.4"/><circle cx="15" cy="6" r="1.4"/><circle cx="9" cy="12" r="1.4"/><circle cx="15" cy="12" r="1.4"/><circle cx="9" cy="18" r="1.4"/><circle cx="15" cy="18" r="1.4"/></svg>';
+
+// One button toggles edit mode: "סידור" → drag → "סיום".
+export function bindOrderButton(btn, box, name, onDone) {
+  if (!btn || !box) return;
+  let done = null;
+  btn.onclick = () => {
+    if (done) { done(); done = null; btn.classList.remove('on'); btn.querySelector('span').textContent = btn.dataset.label; return; }
+    btn.dataset.label = btn.querySelector('span').textContent;
+    done = editOrder(box, name, { onDone });
+    btn.classList.add('on'); btn.querySelector('span').textContent = 'סיום · גרור כרטיס למקום';
+  };
+}
