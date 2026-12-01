@@ -29,13 +29,12 @@ export function renderSettings(view, { go }) {
     </section>
     <section class="card" data-push-card>
       <div class="card-h"><h2>התראות</h2><span class="muted small" data-push-st></span></div>
-      <ul class="push-list muted small"><li>שקילה, בבוקר של ימי השקילה, אם עוד לא נשקלת</li><li>המדידה השבועית, ביום ראשון בבוקר</li><li>לפני ארוחת הערב, ב-19:00: כמה נשאר והצעה</li><li>סגירת היום, ב-21:30, רק אם לא סגרת</li></ul>
+      <ul class="push-list muted small"><li>שקילה, בבוקר, רק כשבלי היום לא תגיע ל־4 שקילות השבוע</li><li>המדידה השבועית, ביום ראשון בבוקר</li><li>לפני ארוחת הערב, ב-19:00: כמה נשאר והצעה</li><li>סגירת היום, ב-21:30, רק אם לא סגרת</li></ul>
       <div data-push-act></div>
     </section>
     <section class="card">
-      <div class="card-h"><h2>ימי שקילה</h2></div>
-      <div class="seg days" data-days>${DAYS.map((d, i) => `<button data-d="${i}" class="${G.weighDays.includes(i) ? 'on' : ''}">${d}</button>`).join('')}</div>
-      <p class="muted small">כרטיס השקילה יופיע רק בבקרים האלה. מומלץ 2 עד 3 בשבוע.</p>
+      <div class="card-h"><h2>שקילות</h2><span class="muted small"><span class="num">4</span> בשבוע</span></div>
+      <p class="muted small">בלי ימים קבועים: נשקלים בכל בוקר שנוח, לפני אוכל ואחרי שירותים, מכרטיס השקילה במסך היום. תזכורת מגיעה רק בבוקר שבלעדיו לא תגיע ל־4 השבוע.</p>
     </section>
     <section class="card">
       <div class="card-h"><h2>קנה מידה לצילום</h2></div>
@@ -51,11 +50,6 @@ export function renderSettings(view, { go }) {
   view.querySelector('[data-back]').onclick = () => go('today');
   paintPush(view);
   view.querySelector('[data-out]').onclick = signOut;
-  view.querySelectorAll('[data-d]').forEach(b => b.onclick = async () => {
-    b.classList.toggle('on');
-    const days = [...view.querySelectorAll('[data-d].on')].map(x => Number(x.dataset.d));
-    try { await saveSettings({ goals: { ...(store.settings.goals || {}), weigh_days: days } }); toast('נשמר'); } catch { toast('לא נשמר', true); }
-  });
   view.querySelector('[data-plate]').onchange = async (e) => {
     const v = Number(e.target.value.replace(',', '.'));
     if (!(v >= 10 && v <= 40)) { toast('קוטר לא תקין', true); return; }

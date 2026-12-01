@@ -55,10 +55,15 @@ async function dueFor(userId: string, L: ReturnType<typeof local>) {
   const goals = st?.goals || {}, T = { kcal_lo: 2200, kcal_hi: 2400, protein_lo: 140, ...(st?.targets || {}) };
   const meals = (ms || []).filter(m => dayOf(m.eaten_at) === L.day);
   const kcal = meals.reduce((s, m) => s + Number(m.kcal || 0), 0), prot = meals.reduce((s, m) => s + Number(m.protein || 0), 0);
-  const weighDays: number[] = goals.weigh_days || [0, 3, 5];
-
-  if (L.min >= at(7, 30) && L.min < at(11) && weighDays.includes(L.dow) && log?.weight_kg == null)
-    out.push({ slot: 'weigh', title: 'יום שקילה', body: 'לפני אוכל ושתייה, אחרי שירותים. מספר אחד, שתי שניות.', url: '#today' });
+  // Weighing: no fixed days, N per Sunday-Saturday week (default 4). Remind only when today is needed to reach N.
+  if (L.min >= at(7, 30) && L.min < at(11) && log?.weight_kg == null) {
+    const per = Number(goals.weigh_per_week) || 4;
+    const sun = local(new Date(Date.now() - L.dow * 24 * 3600e3)).day;
+    const { count } = await db.from('daily_logs').select('day', { count: 'exact', head: true }).eq('user_id', userId).gte('day', sun).lte('day', L.day).not('weight_kg', 'is', null);
+    const missing = Math.max(0, per - (count || 0)), left = 7 - L.dow;
+    if (missing > 0 && missing >= left)
+      out.push({ slot: 'weigh', title: 'שקילה', body: `השבוע ${count || 0} מתוך ${per}. בלי היום לא תגיע ל־${per}. לפני אוכל, אחרי שירותים.`, url: '#today' });
+  }
 
   const last = lastM?.[0]?.measured_on;
   // Yesterday not closed: one gentle morning reminder (the app lets him close it until midnight).
