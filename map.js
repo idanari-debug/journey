@@ -7,17 +7,19 @@ import { journeyIndex, goals, REGIONS, regionOfStation, isCompleteDay, lastMeasu
 import { store as data } from './data.js';
 import { esc, fmtNum, fmtDay, iso, shiftDay, daysBetween, sheet, reduced, hourNow } from './ui.js';
 
-// One illustrated world (assets/world/map.jpg, 900 x 2510, the island centred): summit on top, then crater, hills, coast at the bottom.
+// One illustrated world (assets/world/map.webp, 900 x 2510, the island cut out with a transparent background): summit on top, then crater, hills, coast at the bottom.
 // ROAD traces the real road in the picture (image pixels, from the beach up to the peak), snapped to the road's colour.
 // ST = where each station sits along the road (arc length): 0 is the start on the beach, 12 the summit flag.
 // Regions by station (engine.js regionOfStation): coast 0-1, hills 2-5, crater 6-8, summit 9-12.
 // BANDS = image y where the regions meet (summit | crater | hills | coast).
-const MW = 900, MH = 2510, MAP_IMG = 'assets/world/map.jpg';
+const MW = 900, MH = 2510, MAP_IMG = 'assets/world/map.webp';
 const ROAD = [[456,2069],[445,2051],[419,2025],[391,1996],[385,1972],[410,1955],[468,1944],[544,1936],[607,1917],[629,1890],[606,1863],[546,1840],[478,1824],[432,1809],[396,1785],[364,1758],[359,1741],[391,1723],[457,1699],[542,1686],[630,1679],[694,1661],[715,1637],[705,1616],[668,1595],[606,1574],[539,1554],[479,1533],[416,1505],[341,1480],[277,1457],[247,1432],[258,1407],[313,1383],[403,1367],[500,1354],[572,1333],[604,1306],[599,1278],[550,1248],[470,1222],[406,1203],[357,1185],[307,1165],[271,1140],[257,1113],[268,1088],[309,1064],[372,1037],[444,1008],[516,980],[580,961],[627,944],[654,924],[660,902],[643,880],[601,856],[547,836],[492,810],[439,775],[397,747],[368,725],[354,708],[363,686],[402,660],[468,642],[545,625],[612,599],[643,572],[636,550],[596,533],[521,518],[442,505],[376,494],[318,476],[280,452],[272,430],[299,407],[365,386],[448,364],[521,337],[564,312],[575,283],[555,232],[515,169],[473,105]];
 const ST = [0.0, 279.2, 760.6, 1140.9, 1521.2, 1901.5, 2281.7, 2662.0, 3042.3, 3422.6, 3802.9, 4183.2, 4563.5]; // evenly spaced along the road, each kept inside its region
 const BANDS = [0, 725, 1275, 1890, MH]; // tops of summit, crater, hills, coast, bottom
 const BAND_OF = { 3: [0, 1], 2: [1, 2], 1: [2, 3], 0: [3, 4] }; // region index -> its band
-const ORDER = [3, 2, 1, 0]; // top to bottom: summit, crater, hills, coast
+const ORDER = [3, 2, 1, 0];
+// Where colour ends: the top of the region you are in, as % of the picture height. Above it the world fades to grey.
+const frontier = (r) => +(BANDS[BAND_OF[r][0]] / MH * 100).toFixed(2); // top to bottom: summit, crater, hills, coast
 const CUM = ROAD.reduce((a, p, i) => (a.push(i ? a[i - 1] + Math.hypot(p[0] - ROAD[i - 1][0], p[1] - ROAD[i - 1][1]) : 0), a), []);
 
 // Smooth path through points (Catmull-Rom as cubic Bezier).
@@ -115,8 +117,12 @@ export function mapHtml() {
   const regionState = (r) => r < J.regionIdx ? 'passed' : r === J.regionIdx ? 'current' : 'ahead';
   const seenRegion = store('journey.seenRegion', J.regionIdx);
   return `<section class="jmap-wrap">
-    <div class="jmap ${dusk() ? 'dusk' : ''}" data-from="${from}" data-to="${pos}"><div class="jm-world">
-      ${ORDER.map(r => { const [t, b] = BAND_OF[r].map(k => BANDS[k]); return `<div class="jm-region ${regionState(r)} ${r > seenRegion && r <= J.regionIdx ? 'reveal' : ''}" data-r="${r}" style="clip-path:inset(${pctY(t)}% 0 ${Math.max(0, 99.8 - pctY(b)).toFixed(2)}% 0)"><img src="${MAP_IMG}" alt=""><span class="jm-name" style="top:calc(${pctY(t)}% + 14px)">${esc(REGIONS[r].name)}</span></div>`; }).join('')}
+    <div class="jmap ${dusk() ? 'dusk' : ''}" data-from="${from}" data-to="${pos}" data-front="${frontier(J.regionIdx)}" style="--f:${frontier(Math.min(seenRegion, J.regionIdx))}%"><div class="jm-shadow"></div><div class="jm-world">
+      <img class="jm-img far" src="${MAP_IMG}" alt="">
+      <img class="jm-img mist" src="${MAP_IMG}" alt="">
+      <img class="jm-img lit" src="${MAP_IMG}" alt="">
+      ${dusk() ? '<div class="jm-dusk"></div>' : ''}
+      ${ORDER.map(r => `<span class="jm-name ${regionState(r)}" style="top:calc(${pctY(BANDS[BAND_OF[r][0]])}% + 14px)">${esc(REGIONS[r].name)}</span>`).join('')}
       <svg class="jm-road" viewBox="0 0 ${MW} ${MH}" preserveAspectRatio="none" aria-hidden="true">
         <defs>
           <filter id="jmGlow" x="-20%" y="-5%" width="140%" height="110%"><feGaussianBlur stdDeviation="7"/></filter>
@@ -165,7 +171,12 @@ export function bindMap(view, { entering }) {
     el.style.strokeDashoffset = animate ? `${L - L0}` : '0';
   }
   if (animate) requestAnimationFrame(() => requestAnimationFrame(() => { for (const el of [done, glow]) { el.style.transition = 'stroke-dashoffset 2.4s cubic-bezier(.3,.7,.2,1)'; el.style.strokeDashoffset = '0'; } }));
-  m.querySelectorAll('.jm-region.reveal').forEach(r => { r.classList.remove('ahead'); r.classList.add(animate ? 'wave' : 'current'); });
+  // a new region: the colour rises from the old edge to the new one (instant when there is no animation)
+  const front = Number(m.dataset.front);
+  if (parseFloat(m.style.getPropertyValue('--f')) !== front) {
+    if (entering && !reduced()) requestAnimationFrame(() => requestAnimationFrame(() => { m.classList.add('rise'); m.style.setProperty('--f', front + '%'); }));
+    else m.style.setProperty('--f', front + '%');
+  }
   if (entering) {
     const me = m.querySelector('.jm-me');
     requestAnimationFrame(() => me.scrollIntoView({ block: 'center', behavior: 'auto' }));

@@ -548,16 +548,21 @@ input[type=date]{background:var(--surface-2);border:1px solid var(--line);color:
 .j-idx small{font-size:11px;color:var(--muted)}
 .jmap-wrap{margin:0 -16px 14px}
 .jmap{position:relative;width:100%;aspect-ratio:900/2510;overflow:hidden}
-/* the island floats: edges dissolve into the page, a slow breath up and down */
-.jm-world{position:absolute;inset:0;-webkit-mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent),linear-gradient(180deg,#000 90%,transparent);-webkit-mask-composite:source-in;mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent),linear-gradient(180deg,#000 90%,transparent);mask-composite:intersect;animation:jmFloat 8s ease-in-out infinite;will-change:transform}
+/* the island floats: a cut-out picture (transparent background), a slow breath and a soft shadow below it.
+   Colour: everything up to the top of your region is in colour (lit). Above it the colour does not stop on a line:
+   it fades through a muted band (mist) into a dim grey world (far). --f = where colour ends, % from the top. */
+@property --f{syntax:'<percentage>';inherits:true;initial-value:100%}
+.jm-world{position:absolute;inset:0;animation:jmFloat 8s ease-in-out infinite;will-change:transform}
 @keyframes jmFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-7px)}}
-.jm-region{position:absolute;inset:0}
-.jm-region img{width:100%;height:100%;display:block;transition:filter 1.6s ease}
-.jm-region.ahead img{filter:grayscale(1) brightness(.55) contrast(.95)}
-.jm-region.wave img{animation:colorwave 2.2s ease forwards}
-@keyframes colorwave{0%{filter:grayscale(1) brightness(.55)}60%{filter:grayscale(.2) brightness(1.08)}100%{filter:none}}
+.jm-shadow{position:absolute;left:24%;right:24%;bottom:.4%;height:2.2%;border-radius:50%;background:radial-gradient(closest-side,rgba(0,0,0,.55),rgba(0,0,0,0));filter:blur(6px);animation:jmShade 8s ease-in-out infinite}
+@keyframes jmShade{0%,100%{transform:scale(1);opacity:.9}50%{transform:scale(.92);opacity:.65}}
+.jm-img{position:absolute;inset:0;width:100%;height:100%;display:block}
+.jm-img.far{filter:grayscale(1) brightness(.6) contrast(.92)}
+.jm-img.mist{filter:grayscale(.6) brightness(.84);-webkit-mask-image:linear-gradient(180deg,transparent calc(var(--f) - 16%),#000 calc(var(--f) - 3%));mask-image:linear-gradient(180deg,transparent calc(var(--f) - 16%),#000 calc(var(--f) - 3%))}
+.jm-img.lit{-webkit-mask-image:linear-gradient(180deg,transparent calc(var(--f) - 3.5%),#000 calc(var(--f) + 1.5%));mask-image:linear-gradient(180deg,transparent calc(var(--f) - 3.5%),#000 calc(var(--f) + 1.5%))}
+.jmap.rise{transition:--f 2.6s cubic-bezier(.3,.7,.2,1)}
 .jm-name{position:absolute;inset-inline-start:18px;font-size:12px;font-weight:600;letter-spacing:.03em;color:#fff;background:rgba(22,23,27,.45);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.18);padding:4px 11px;border-radius:999px}
-.jm-region.ahead .jm-name{color:var(--muted)}
+.jm-name.ahead{color:var(--muted)}
 .jm-road{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .jm-base{display:none}
 .jm-glow{fill:none;stroke:#FF7A2F;stroke-width:24;stroke-linecap:round;stroke-linejoin:round;opacity:.9}
@@ -586,9 +591,9 @@ input[type=date]{background:var(--surface-2);border:1px solid var(--line);color:
 .st-sheet .st-img.big{height:240px}
 .st-sheet .st-img.big img{width:290px;margin-top:-150px;animation:float 6s ease-in-out infinite}
 .st-sheet.opened .eyebrow{color:var(--accent-2)}
-@media (prefers-reduced-motion:reduce){.jm-world{animation:none}.jm-region img{transition:none}.jm-region.wave img{animation:none;filter:none}.st-sheet .st-img.big img{animation:none}}
+@media (prefers-reduced-motion:reduce){.jm-world,.jm-shadow{animation:none}.jmap.rise{transition:none}.st-sheet .st-img.big img{animation:none}}
 
-.jmap.dusk::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(40,30,70,.32),rgba(255,122,47,.10) 60%,rgba(30,25,50,.28));mix-blend-mode:multiply}
+.jm-dusk{position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(40,30,70,.32),rgba(255,122,47,.10) 60%,rgba(30,25,50,.28));mix-blend-mode:multiply;-webkit-mask-image:url(assets/world/map.webp);mask-image:url(assets/world/map.webp);-webkit-mask-size:100% 100%;mask-size:100% 100%}
 .jm-week{margin:12px 16px 0}
 .jm-cps{display:grid;gap:10px;margin-top:6px}
 .jm-cp{display:flex;gap:12px;align-items:center}
