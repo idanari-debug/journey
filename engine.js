@@ -300,8 +300,40 @@ export function eveningPlan(day = iso()) {
 // ---------- daily score: the quality of the road for one day (habits only, never the body) ----------
 // Nutrition is the gate: a day that was not closed as complete gets no score ("partial"), so the score never lies.
 // Every component gives partial credit 0..1; a component without data is left out and the weights re-normalize.
-export const SCORE_W = { protein: 25, kcal: 20, sleep: 15, train: 15, steps: 15, water: 10 };
-export const SCORE_LABEL = { protein: 'חלבון', kcal: 'קלוריות', sleep: 'שינה', train: 'אימון או מנוחה', steps: 'צעדים', water: 'מים' };
+// From STRUCT_FROM the day score also weighs "מבנה האכילה" (10 points); earlier days keep the weights they were scored with.
+export const STRUCT_FROM = '2026-12-02';
+const SCORE_W_OLD = { protein: 25, kcal: 20, sleep: 15, train: 15, steps: 15, water: 10 };
+export const SCORE_W = { protein: 22, kcal: 18, sleep: 14, train: 14, steps: 14, water: 8, structure: 10 };
+export const SCORE_LABEL = { protein: 'חלבון', kcal: 'קלוריות', sleep: 'שינה', train: 'אימון או מנוחה', steps: 'צעדים', water: 'מים', structure: 'מבנה האכילה' };
+const weightsFor = (day) => day < STRUCT_FROM ? SCORE_W_OLD : SCORE_W;
+
+// Meal structure, built for his goal (lose fat in a deficit, keep muscle): three parts, only from meals that carry the data.
+//  pd  – protein spread: meals of the day (by slot) with 30 g protein or more. 3 = full credit. weight 4
+//  veg – vegetables in grams, from the station's photo estimate. 100 g = 0, 400 g = full. weight 4
+//  fat – share of calories from fat. No floor (his decision); full up to 35%, zero at 45%. weight 2
+// A part needs meals with that number covering at least 60% of the day's calories, otherwise it stays out (no penalty for missing data).
+export const STRUCT_W = { pd: 4, veg: 4, fat: 2 };
+const slotOfMeal = (m) => m.slot || (() => { const h = new Date(m.eaten_at).getHours(); return h < 11 ? 'breakfast' : h < 16 ? 'lunch' : 'dinner'; })();
+export function mealStructure(day) {
+  const ms = mealsFor(day); if (!ms.length) return null;
+  const kc = (m) => Number(m.kcal) || 0, total = ms.reduce((s, m) => s + kc(m), 0);
+  const parts = {};
+  const bySlot = {}; for (const m of ms) { const k = slotOfMeal(m); bySlot[k] = (bySlot[k] || 0) + (Number(m.protein) || 0); }
+  const hits = Object.values(bySlot).filter(p => p >= 30).length;
+  parts.pd = { s: clamp(hits / 3), v: hits };
+  const withFat = ms.filter(m => m.fat != null), fk = withFat.reduce((s, m) => s + kc(m), 0);
+  if (total > 0 && fk / total >= 0.6 && fk > 0) {
+    const share = withFat.reduce((s, m) => s + Number(m.fat) * 9, 0) / fk;
+    parts.fat = { s: share <= 0.35 ? 1 : clamp(1 - (share - 0.35) / 0.10), v: Math.round(share * 100) };
+  }
+  const withVeg = ms.filter(m => m.veg_g != null), vk = withVeg.reduce((s, m) => s + kc(m), 0);
+  if (total > 0 && vk / total >= 0.6) {
+    const veg = withVeg.reduce((s, m) => s + Number(m.veg_g), 0);
+    parts.veg = { s: ramp(veg, 100, 400), v: Math.round(veg) };
+  }
+  let a = 0, w = 0; for (const [k, x] of Object.entries(parts)) { a += STRUCT_W[k] * x.s; w += STRUCT_W[k]; }
+  return { s: w ? a / w : 0, parts };
+}
 const WATER_FROM = '2026-12-01'; // first full day of water tracking; before it, no water data is "missing", not zero
 const r1 = (n) => Math.round(n * 10) / 10;
 // Credit rises from 0 at the floor to full at the goal, so a real shortfall costs real points.
@@ -343,17 +375,30 @@ export function dayScore(day) {
   const wml = l.water_ml != null ? Number(l.water_ml) : (day >= WATER_FROM && day < iso() ? 0 : null);
   const wgoal = (Number(t.water_l) || 3) * 1000;
   if (wml != null) c.water = { s: ramp(wml, 1000, wgoal), v: wml };
+  const W = weightsFor(day);
+  if (complete && W.structure) { const st = mealStructure(day); if (st) c.structure = { s: st.s, v: st.parts }; }
   if (!complete || !c.protein || !c.kcal) return { day, partial: true, comps: c };
   let sum = 0, wsum = 0;
-  for (const [k, x] of Object.entries(c)) { sum += SCORE_W[k] * x.s; wsum += SCORE_W[k]; }
+  for (const [k, x] of Object.entries(c)) { sum += W[k] * x.s; wsum += W[k]; }
   const score = Math.round(100 * sum / wsum);
-  const keys = Object.keys(c);
-  const best = keys.slice().sort((a, b) => c[b].s - c[a].s || SCORE_W[b] - SCORE_W[a])[0];
-  const worstK = keys.slice().sort((a, b) => c[a].s - c[b].s || SCORE_W[b] - SCORE_W[a])[0];
+  const keys = Object.keys(c), basic = keys.filter(k => k !== 'structure');
+  const best = keys.slice().sort((a, b) => c[b].s - c[a].s || W[b] - W[a])[0];
+  const worstK = basic.slice().sort((a, b) => c[a].s - c[b].s || W[b] - W[a])[0];
   const worst = c[worstK].s < 0.9 ? worstK : null;
-  return { day, partial: false, score, comps: c, missing: Object.keys(SCORE_W).filter(k => !c[k]),
-    strong: scoreLine(best, c[best], t, true), fix: worst ? scoreLine(worst, c[worst], t, false) : null };
+  // Hierarchy: the structure tip speaks only when protein and calories are already on target.
+  const meal = c.structure && c.structure.s < 0.9 && c.protein.s >= 0.9 && c.kcal.s >= 0.9 ? structureTip(c.structure.v) : null;
+  return { day, partial: false, score, comps: c, missing: Object.keys(W).filter(k => !c[k]),
+    strong: scoreLine(best, c[best], t, true), fix: worst ? scoreLine(worst, c[worst], t, false) : null, meal };
 }
+
+// The one structure point that would most improve the day (the weakest part, by weight).
+function structureTip(parts) {
+  const k = Object.keys(parts).sort((a, b) => (parts[a].s - parts[b].s) || (STRUCT_W[b] - STRUCT_W[a]))[0], x = parts[k];
+  if (k === 'pd') return `${x.v} ארוחות עם 30 גרם חלבון ומעלה מתוך 3. להעביר חלק מהחלבון של הערב לארוחה מוקדמת יותר`;
+  if (k === 'veg') return `${x.v} גרם ירק מתוך 400. סלט גדול או ירקות מבושלים לצד ארוחה אחת סוגרים את רוב הפער, ומשביעים בלי קלוריות`;
+  return `${x.v}% מהקלוריות משומן. שמן, רטבים וטחינה דוחקים חלבון ונפח מהצלחת`;
+}
+export const structureSummary = (parts) => [parts.pd ? `${parts.pd.v}/3 ארוחות חלבון` : '', parts.veg ? `${parts.veg.v} ג׳ ירק` : '', parts.fat ? `${parts.fat.v}% שומן` : ''].filter(Boolean).join(' · ');
 
 function scoreLine(k, x, t, good) {
   const n = (v, d = 0) => Number(v).toLocaleString('he-IL', { maximumFractionDigits: d });
@@ -364,6 +409,7 @@ function scoreLine(k, x, t, good) {
     case 'train': return good ? (x.v === 'rest' ? 'יום מנוחה מתוכנן' : 'היה אימון') : x.v === 'rest_over' ? `יום מנוחה מעבר ל־${REST_PER_WEEK} בשבוע, ולכן בלי זיכוי. גם הליכה של חצי שעה נחשבת אימון` : 'לא היה אימון ולא יום מנוחה מתוכנן';
     case 'steps': return good ? `${n(x.v)} צעדים` : `${n(x.v)} צעדים. הליכה של 20 דקות מוסיפה בערך 2,500`;
     case 'water': return good ? `${n(x.v / 1000, 1)} ליטר מים` : `${n(x.v / 1000, 1)} ליטר מים. בקבוק ליד כל ארוחה סוגר את זה`;
+    case 'structure': return `מבנה אכילה טוב: ${structureSummary(x.v)}`;
   }
   return '';
 }
@@ -375,7 +421,7 @@ export function weekReport(start = weekStart()) {
   const days = [...Array(7)].map((_, i) => shiftDay(start, i)).map(d => d > today ? { day: d, future: true } : dayScore(d));
   const scored = days.filter(d => !d.future && !d.partial);
   const avg = scored.length ? Math.round(scored.reduce((s, d) => s + d.score, 0) / scored.length) : null;
-  const domains = Object.keys(SCORE_W).map(k => {
+  const domains = Object.keys(weightsFor(shiftDay(start, 6))).map(k => {
     const have = days.filter(d => !d.future && d.comps?.[k]);
     const hit = have.filter(d => d.comps[k].s >= 0.9).length;
     const vals = have.map(d => d.comps[k].v).filter(v => typeof v === 'number');

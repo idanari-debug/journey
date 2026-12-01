@@ -189,7 +189,7 @@ begin
     'guards', v_guards,
     -- Habit scores of the 7 days that ended yesterday (journey_day_scores.sql), so the coach reads them, never computes them.
     'habits', public.journey_day_scores(p_user, p_day - 1),
-    'habits_note', 'ציון הרגלים 0-100 לכל יום (חלבון 25, קלוריות 20, שינה 15, אימון או מנוחה 15, צעדים 15, מים 10). יום שלא נסגר כשלם = partial בלי ציון. domains: בכמה ימים כל תחום היה ביעד (90% ומעלה). לא משפיע על המיקום ועל היעדים, רק על הליווי.');
+    'habits_note', 'ציון הרגלים 0-100 לכל יום. עד 01.12: חלבון 25, קלוריות 20, שינה 15, אימון או מנוחה 15, צעדים 15, מים 10. מ-02.12: חלבון 22, קלוריות 18, שינה 14, אימון או מנוחה 14, צעדים 14, מים 8, מבנה האכילה 10 (ראה structure_note). יום שלא נסגר כשלם = partial בלי ציון. domains: בכמה ימים כל תחום היה ביעד (90% ומעלה). לא משפיע על המיקום ועל היעדים, רק על הליווי. היררכיה: קודם קלוריות וחלבון; מבנה האכילה רק כשהם ביעד, ונקודת מבנה אחת לכל היותר בתדריך.');
 end $$;
 
 revoke execute on function public.journey_calc(uuid, date) from public, anon;

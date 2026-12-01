@@ -17,13 +17,15 @@ const titleOf = (m) => m.note || (Array.isArray(m.items) && m.items.length ? m.i
 
 const ICON_EDIT = '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M14 6l4 4"/></svg>';
 const ICON_TRASH = '<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>';
+// Two quiet marks for meal structure: a protein-rich meal (30 g+) and a meal with real vegetables (100 g+).
+const marks = (m) => (Number(m.protein) >= 30 ? '<span class="mk mk-p" title="30 גרם חלבון ומעלה">30+</span>' : '') + (Number(m.veg_g) >= 100 ? '<span class="mk mk-v" title="ירק">ירק</span>' : '');
 const ICON_GRIP = '<svg viewBox="0 0 24 24"><circle cx="9" cy="7" r="1.4"/><circle cx="15" cy="7" r="1.4"/><circle cx="9" cy="12" r="1.4"/><circle cx="15" cy="12" r="1.4"/><circle cx="9" cy="17" r="1.4"/><circle cx="15" cy="17" r="1.4"/></svg>';
 export function mealRow(m) {
   return `<div class="meal-row" data-row="${esc(m.id)}">
     <span class="mr-grip" data-grip="${esc(m.id)}" aria-label="גרירה לארוחה אחרת">${ICON_GRIP}</span>
     <button class="mr-main" data-meal="${esc(m.id)}">
       <span class="meal-time num">${esc(timeOf(m))}</span>
-      <span class="meal-name">${esc(titleOf(m))}<small>${esc(SRC[m.source] || '')}${m.confidence ? ' · ' + esc(CONF[m.confidence]) : ''}</small></span>
+      <span class="meal-name">${esc(titleOf(m))}<small>${esc(SRC[m.source] || '')}${m.confidence ? ' · ' + esc(CONF[m.confidence]) : ''}${marks(m)}</small></span>
       <span class="meal-k"><span class="num">${fmtNum(m.kcal)}</span><small><span class="num">${fmtNum(m.protein)}</span> ג׳ חלבון</small></span></button>
     <button class="ic-btn" data-edit-meal="${esc(m.id)}" aria-label="עריכה">${ICON_EDIT}</button>
     <button class="ic-btn danger" data-del-meal="${esc(m.id)}" aria-label="מחיקה">${ICON_TRASH}</button></div>`;
@@ -150,7 +152,7 @@ function openMealDetail(m) {
   });
   s.el.querySelector('[data-fix]').onclick = async () => {
     const name = prompt('שם לפריט הקבוע (למשל: משקה חלבון, הבוקר הקבוע)', titleOf(m)); if (!name) return;
-    try { await addFixedMeal({ name, kcal: m.kcal, protein: m.protein, carbs: m.carbs, fat: m.fat, items }); toast('נשמר כפריט קבוע'); s.close(); } catch { toast('לא נשמר', true); }
+    try { await addFixedMeal({ name, kcal: m.kcal, protein: m.protein, carbs: m.carbs, fat: m.fat, fiber: m.fiber ?? null, veg_g: m.veg_g ?? null, items }); toast('נשמר כפריט קבוע'); s.close(); } catch { toast('לא נשמר', true); }
   };
 }
 
@@ -221,7 +223,7 @@ export function openMeals(day = iso(), slot = null, { returning = false } = {}) 
   const fromCode = (txt) => {
     const p = parse(txt);
     if (!p || !(p.kcal >= 0)) { toast('לא נמצאה תוצאה מהתחנה. חוזרים לתחנה ולוחצים "העתק לג׳רני"', true); return false; }
-    add({ source: p.src === 'label' ? 'label' : 'photo', kcal: p.kcal, kcal_low: p.lo ?? null, kcal_high: p.hi ?? null, protein: p.p ?? null, carbs: p.c ?? null, fat: p.f ?? null,
+    add({ source: p.src === 'label' ? 'label' : 'photo', kcal: p.kcal, kcal_low: p.lo ?? null, kcal_high: p.hi ?? null, protein: p.p ?? null, carbs: p.c ?? null, fat: p.f ?? null, fiber: p.fib ?? null, veg_g: p.veg ?? null,
       confidence: ['high', 'medium', 'low'].includes(p.conf) ? p.conf : null, items: Array.isArray(p.items) ? p.items.slice(0, 20) : [], hidden_fat: p.fat || null },
       `נוסף ל${SLOT_NAME[slot]}: ${fmtNum(p.kcal)} קק״ל, ${fmtNum(p.p)} ג׳ חלבון`);
     return true;
@@ -249,7 +251,7 @@ export function openMeals(day = iso(), slot = null, { returning = false } = {}) 
   s.el.querySelectorAll('[data-fixed]').forEach(b => b.onclick = () => {
     b.classList.add('added');
     const f = store.fixedMeals.find(x => x.id === b.dataset.fixed);
-    add({ source: 'fixed', fixed_meal_id: f.id, kcal: f.kcal, protein: f.protein, carbs: f.carbs, fat: f.fat, items: f.items || [], note: f.name, confidence: 'high' }, `נוסף: ${f.name}`);
+    add({ source: 'fixed', fixed_meal_id: f.id, kcal: f.kcal, protein: f.protein, carbs: f.carbs, fat: f.fat, fiber: f.fiber ?? null, veg_g: f.veg_g ?? null, items: f.items || [], note: f.name, confidence: 'high' }, `נוסף: ${f.name}`);
   });
   s.el.querySelector('[data-quick]').onclick = () => {
     const k = Number(s.el.querySelector('[data-qk]').value), p = Number(s.el.querySelector('[data-qp]').value || 0);
