@@ -17,6 +17,8 @@ const W = { waist: 0.40, belly: 0.25, weight: 0.20, bf: 0.15 };
 export const goals = () => {
   const g = store.settings?.goals || {};
   return {
+    // Personal numbers live only in the cloud settings (behind sign-in), never in this public code.
+    // These neutral placeholders are used only for the instant before settings load.
     start: g.start || { date: '2026-01-01', weight: 80, waist: 90, belly: 95 },
     goal: g.goal || { waist: 80, belly: 85, weight_lo: 70, weight_hi: 75, bf: 15 },
     weighDays: g.weigh_days || [0, 3, 5]

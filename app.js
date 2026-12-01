@@ -8,6 +8,12 @@ import { renderSettings } from './settings.js';
 import { checkPendingPaste } from './meals.js';
 import { openMeasure } from './measure.js';
 import { refreshPush } from './push.js';
+// Security: never run inside another site's frame (a fake page around the app could capture the sign-in).
+if (window.top !== window.self) { document.documentElement.innerHTML = ''; throw new Error('framed'); }
+// Pictures are not saved, copied or dragged out of the app (long press, right click, drag).
+const isField = (t) => t && t.closest && t.closest('input,textarea,select,[contenteditable]');
+document.addEventListener('contextmenu', (e) => { if (!isField(e.target)) e.preventDefault(); });
+document.addEventListener('dragstart', (e) => { if (e.target && (e.target.tagName === 'IMG' || e.target.closest?.('svg'))) e.preventDefault(); });
 import { sorting } from './ui.js';
 
 const view = document.getElementById('view');
