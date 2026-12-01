@@ -34,8 +34,8 @@ export async function loadAll(userId) {
   store.settings = st.data || { goals: {}, targets: {} };
   store.logs = lg.data.map(normLog);
   store.measurements = ms.data.map(m => ({ ...m, waist_cm: num(m.waist_cm), lower_belly_cm: num(m.lower_belly_cm), neck_cm: num(m.neck_cm), weight_kg: num(m.weight_kg) }));
-  store.meals = ml.data.map(m => ({ ...m, kcal: num(m.kcal), protein: num(m.protein), carbs: num(m.carbs), fat: num(m.fat), kcal_low: num(m.kcal_low), kcal_high: num(m.kcal_high) }));
-  store.fixedMeals = fx.data.map(m => ({ ...m, kcal: num(m.kcal), protein: num(m.protein), carbs: num(m.carbs), fat: num(m.fat) }));
+  store.meals = ml.data.map(m => ({ ...m, kcal: num(m.kcal), protein: num(m.protein), carbs: num(m.carbs), fat: num(m.fat), fiber: num(m.fiber), veg_g: num(m.veg_g), kcal_low: num(m.kcal_low), kcal_high: num(m.kcal_high) }));
+  store.fixedMeals = fx.data.map(m => ({ ...m, kcal: num(m.kcal), protein: num(m.protein), carbs: num(m.carbs), fat: num(m.fat), fiber: num(m.fiber), veg_g: num(m.veg_g) }));
   store.workouts = wk.data; store.notes = nt.data; store.briefings = br.data; store.photos = ph.data;
   loadCalc();
   store.loaded = true;
@@ -78,7 +78,7 @@ export function patchLog(day, patch) {
 export async function addMeal(meal) {
   const { data, error } = await sb.from('meals').insert({ ...meal, user_id: store.userId }).select().single();
   if (error) throw error;
-  store.meals.push({ ...data, kcal: num(data.kcal), protein: num(data.protein), carbs: num(data.carbs), fat: num(data.fat), kcal_low: num(data.kcal_low), kcal_high: num(data.kcal_high) });
+  store.meals.push({ ...data, kcal: num(data.kcal), protein: num(data.protein), carbs: num(data.carbs), fat: num(data.fat), fiber: num(data.fiber), veg_g: num(data.veg_g), kcal_low: num(data.kcal_low), kcal_high: num(data.kcal_high) });
   store.meals.sort((a, b) => a.eaten_at.localeCompare(b.eaten_at));
   emit(); return data;
 }
@@ -91,14 +91,14 @@ export async function updateMeal(id, patch) {
   const { data, error } = await sb.from('meals').update(patch).eq('id', id).select().single();
   if (error) throw error;
   const m = store.meals.find(x => x.id === id);
-  if (m) Object.assign(m, { ...data, kcal: num(data.kcal), protein: num(data.protein), carbs: num(data.carbs), fat: num(data.fat), kcal_low: num(data.kcal_low), kcal_high: num(data.kcal_high) });
+  if (m) Object.assign(m, { ...data, kcal: num(data.kcal), protein: num(data.protein), carbs: num(data.carbs), fat: num(data.fat), fiber: num(data.fiber), veg_g: num(data.veg_g), kcal_low: num(data.kcal_low), kcal_high: num(data.kcal_high) });
   emit(); return data;
 }
 export async function updateFixedMeal(id, patch) {
   const { data, error } = await sb.from('fixed_meals').update(patch).eq('id', id).select().single();
   if (error) throw error;
   const f = store.fixedMeals.find(x => x.id === id);
-  if (f) Object.assign(f, { ...data, kcal: num(data.kcal), protein: num(data.protein), carbs: num(data.carbs), fat: num(data.fat) });
+  if (f) Object.assign(f, { ...data, kcal: num(data.kcal), protein: num(data.protein), carbs: num(data.carbs), fat: num(data.fat), fiber: num(data.fiber), veg_g: num(data.veg_g) });
   emit(); return data;
 }
 export async function removeFixedMeal(id) {
@@ -109,7 +109,7 @@ export async function removeFixedMeal(id) {
 export async function addFixedMeal(m) {
   const { data, error } = await sb.from('fixed_meals').insert({ ...m, user_id: store.userId }).select().single();
   if (error) throw error;
-  store.fixedMeals.push({ ...data, kcal: num(data.kcal), protein: num(data.protein) }); emit(); return data;
+  store.fixedMeals.push({ ...data, kcal: num(data.kcal), protein: num(data.protein), carbs: num(data.carbs), fat: num(data.fat), fiber: num(data.fiber), veg_g: num(data.veg_g) }); emit(); return data;
 }
 export async function addMeasurement(m) {
   const { data, error } = await sb.from('measurements').upsert({ ...m, user_id: store.userId }, { onConflict: 'user_id,measured_on,take' }).select().single();

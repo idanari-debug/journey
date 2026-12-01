@@ -1,6 +1,6 @@
 // Journey — daily summary: the score of a day, its week, and a sheet to browse past weeks and days.
 // All numbers come from engine.js (dayScore / weekReport). This file only shows them.
-import { dayScore, weekReport, weekStart, SCORE_W, SCORE_LABEL } from './engine.js';
+import { dayScore, weekReport, weekStart, SCORE_W, SCORE_LABEL, structureSummary } from './engine.js';
 import { esc, iso, shiftDay, fmtDay, fmtNum, sheet } from './ui.js';
 
 const DOW = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
@@ -48,7 +48,8 @@ export function summaryHtml(day, { title }) {
     </div>
     <div class="ds-lines">
       <div><span class="up">חזק:</span> ${esc(d.strong)}</div>
-      ${d.fix ? `<div><span class="acc">להיום:</span> ${esc(d.fix)}</div>` : '<div><span class="up">הכול ביעד.</span> יום שכדאי לחזור עליו</div>'}
+      ${d.fix ? `<div><span class="acc">להיום:</span> ${esc(d.fix)}</div>` : d.meal ? '' : '<div><span class="up">הכול ביעד.</span> יום שכדאי לחזור עליו</div>'}
+      ${d.meal ? `<div><span class="acc">מבנה:</span> ${esc(d.meal)}</div>` : ''}
     </div>
     ${dots(weekStart(day), day)}
   </section>`;
@@ -79,6 +80,7 @@ const fmtComp = (k, x) => {
     case 'train': return x.v === 'rest' ? 'מנוחה' : x.v ? 'אימון' : 'לא';
     case 'steps': return `<span class="num">${fmtNum(x.v)}</span>`;
     case 'water': return `<span class="num">${fmtNum(x.v / 1000, 1)}</span> ל׳`;
+    case 'structure': return esc(structureSummary(x.v)) || '—';
   }
 };
 const fmtAvg = (k, v) => v == null ? '—' : k === 'water' ? `<span class="num">${fmtNum(v / 1000, 1)}</span> ל׳` : k === 'sleep' ? `<span class="num">${fmtNum(v, 1)}</span> ש׳` : k === 'train' ? '' : `<span class="num">${fmtNum(v)}</span>`;
@@ -98,8 +100,8 @@ export function openWeek(day, { openDay } = {}) {
       ${dots(start, sel)}
       ${sel >= start && sel < shiftDay(start, 7) ? `<section class="wk-day">
         <div class="card-h"><h3>${esc(fmtDay(sel))}</h3><span class="score-pill ${d.partial ? 'none' : tone(d.score)}">${d.partial ? 'חלקי' : `<span class="num">${d.score}</span>`}</span></div>
-        ${Object.keys(SCORE_W).map(k => { const x = d.comps[k]; return `<div class="wk-comp ${x ? '' : 'miss'}"><span>${SCORE_LABEL[k]}</span><span class="bar"><i style="--w:${x ? Math.round(x.s * 100) : 0}%"></i></span><span class="v">${x ? fmtComp(k, x) : 'לא נרשם'}</span></div>`; }).join('')}
-        ${d.partial ? '<p class="muted small">יום שלא נסגר כשלם לא מקבל ציון, כדי שיום טוב שחסרה בו ארוחה לא ייראה כמו יום גרוע.</p>' : `<p class="small"><span class="up">חזק:</span> ${esc(d.strong)}${d.fix ? `<br><span class="acc">לשפר:</span> ${esc(d.fix)}` : ''}</p>`}
+        ${Object.keys(SCORE_W).filter(k => k !== 'structure' || d.day >= '2026-12-02').map(k => { const x = d.comps[k]; return `<div class="wk-comp ${x ? '' : 'miss'}"><span>${SCORE_LABEL[k]}</span><span class="bar"><i style="--w:${x ? Math.round(x.s * 100) : 0}%"></i></span><span class="v">${x ? fmtComp(k, x) : 'לא נרשם'}</span></div>`; }).join('')}
+        ${d.partial ? '<p class="muted small">יום שלא נסגר כשלם לא מקבל ציון, כדי שיום טוב שחסרה בו ארוחה לא ייראה כמו יום גרוע.</p>' : `<p class="small"><span class="up">חזק:</span> ${esc(d.strong)}${d.fix ? `<br><span class="acc">לשפר:</span> ${esc(d.fix)}` : ''}${d.meal ? `<br><span class="acc">מבנה:</span> ${esc(d.meal)}` : ''}</p>`}
         ${openDay ? '<button class="btn ghost" data-open-day>פתיחת היום הזה</button>' : ''}
       </section>` : ''}
       <h3 class="wk-h">הצלחה לפי תחום</h3>
