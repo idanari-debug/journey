@@ -109,7 +109,7 @@ begin
     if m_raw is not null then v_guards := v_guards || jsonb_build_object('key', 'implausible', 'text', 'השמירה שחושבה מהנתונים יצאה לא סבירה, ולכן לא נעשה בה שימוש השבוע. כנראה חסרות ארוחות בימים שסומנו כשלמים.'); end if;
     w := 0;
   end if;
-  m_prior := round(((10 * coalesce(t_now, 75) + 6.25 * height - 5 * 30 + 5) * 1.45) / 10) * 10;
+  m_prior := round(((10 * coalesce(t_now, (select (s.goals->'start'->>'weight')::numeric from settings s where s.user_id = p_user), 75) + 6.25 * height - 5 * coalesce((select (s.goals->>'age')::int from settings s where s.user_id = p_user), 30) + 5) * 1.45) / 10) * 10;
   m := round(w * coalesce(m_raw, 0) + (1 - w) * m_prior);
   label := case when w >= 0.75 then 'גבוה' when w >= 0.5 then 'בינוני' when w >= 0.25 then 'נמוך' else 'נמוך מאוד' end;
 
@@ -129,7 +129,7 @@ begin
   -- 4. target
   select waist from (select measured_on, avg(waist_cm) waist from measurements where user_id = p_user and waist_cm is not null group by 1 order by 1 desc limit 1) z into v_waist;
   v_rate := case when v_waist is not null and v_waist <= 84 then 0.005 else 0.0075 end;
-  v_deficit := coalesce(t_now, 75) * v_rate * 7700 / 7;
+  v_deficit := coalesce(t_now, (select (s.goals->'start'->>'weight')::numeric from settings s where s.user_id = p_user), 75) * v_rate * 7700 / 7;
   raw_mid := m - v_deficit;
   cur_mid := case when v_targets ? 'kcal_lo' and v_targets ? 'kcal_hi' then ((v_targets->>'kcal_lo')::numeric + (v_targets->>'kcal_hi')::numeric) / 2 end;
 
@@ -151,9 +151,9 @@ begin
     select m7.* from m7 left join daily_logs l on l.user_id = p_user and l.day = m7.d
     where (l.day_complete is true and m7.n > 0) or (l.day_complete is null and m7.n >= 3)
   )
-  select count(*), count(*) filter (where prot < 1.6 * coalesce(t_now, 75)) into v_cd7, v_low_p from c7;
+  select count(*), count(*) filter (where prot < 1.6 * coalesce(t_now, (select (s.goals->'start'->>'weight')::numeric from settings s where s.user_id = p_user), 75)) into v_cd7, v_low_p from c7;
   if v_cd7 >= 4 and v_low_p * 2 > v_cd7 then
-    v_guards := v_guards || jsonb_build_object('key', 'protein_low', 'text', format('החלבון היה מתחת ל־%s גרם (1.6 לכל קילו) ברוב הימים השלמים השבוע.', round(1.6 * coalesce(t_now, 75))));
+    v_guards := v_guards || jsonb_build_object('key', 'protein_low', 'text', format('החלבון היה מתחת ל־%s גרם (1.6 לכל קילו) ברוב הימים השלמים השבוע.', round(1.6 * coalesce(t_now, (select (s.goals->'start'->>'weight')::numeric from settings s where s.user_id = p_user), 75))));
   end if;
   -- plateau: waist moved < 0.5 cm over the last 4 measurement weeks while habits were on target
   select array_agg(waist order by d) into v_waists from (select measured_on d, avg(waist_cm) waist from measurements where user_id = p_user and waist_cm is not null group by 1 order by 1 desc limit 4) q;
@@ -172,8 +172,8 @@ begin
   else mid := greatest(cur_mid - step, least(cur_mid + step, raw_mid)); end if;
   mid := greatest(mid, 2000);
   k_lo := (round((mid - 100) / 50) * 50)::int; k_hi := k_lo + 200;
-  p_lo := greatest(140, (round(1.8 * coalesce(t_now, 75) / 5) * 5)::int);
-  p_hi := greatest(p_lo + 20, (round(2.2 * coalesce(t_now, 75) / 5) * 5)::int);
+  p_lo := greatest(140, (round(1.8 * coalesce(t_now, (select (s.goals->'start'->>'weight')::numeric from settings s where s.user_id = p_user), 75) / 5) * 5)::int);
+  p_hi := greatest(p_lo + 20, (round(2.2 * coalesce(t_now, (select (s.goals->'start'->>'weight')::numeric from settings s where s.user_id = p_user), 75) / 5) * 5)::int);
 
   return jsonb_build_object(
     'as_of', p_day, 'window', jsonb_build_object('from', v_start, 'to', v_end),

@@ -166,6 +166,19 @@ export const parse = (txt) => {
   try { return JSON.parse(decodeURIComponent(escape(atob(b)))); } catch { return null; }
 };
 
+// A pasted code is outside input: only sane numbers in sane ranges and short plain item names get through,
+// so a forged or broken code can never plant 99,999 kcal, negative protein or junk in the tracking.
+const rng = (v, lo, hi) => { const n = typeof v === 'number' ? v : typeof v === 'string' && /^\s*\d+(\.\d+)?\s*$/.test(v) ? Number(v) : NaN; return Number.isFinite(n) && n >= lo && n <= hi ? Math.round(n * 10) / 10 : null; };
+const txt = (v, max = 60) => typeof v === 'string' ? v.replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, max) || null : null;
+export function clean(p) {
+  if (!p || typeof p !== 'object') return null;
+  const kcal = rng(p.kcal, 0, 4000); if (kcal == null) return null;
+  const items = (Array.isArray(p.items) ? p.items : []).slice(0, 20).map(i => i && typeof i === 'object' ? { n: txt(i.n ?? i.name), g: rng(i.g ?? i.grams, 0, 3000) } : null).filter(i => i && i.n);
+  return { src: ['label', 'text', 'photo'].includes(p.src) ? p.src : 'photo', kcal, lo: rng(p.lo, 0, 5000), hi: rng(p.hi, 0, 6000),
+    p: rng(p.p, 0, 400), c: rng(p.c, 0, 800), f: rng(p.f, 0, 400), fib: rng(p.fib, 0, 150), veg: rng(p.veg, 0, 3000),
+    conf: ['high', 'medium', 'low'].includes(p.conf) ? p.conf : null, items, fat: txt(p.fat, 80) };
+}
+
 // Paste, iPhone-proof: a big button reads the clipboard (iOS shows its own "הדבקה" bubble to confirm),
 // and a real visible field below it, where a long press anywhere gives the paste menu. Either way the item is added at once.
 const PASTE_UI = (attr) => `<div class="paste2">
@@ -227,10 +240,10 @@ export function openMeals(day = iso(), slot = null, { returning = false } = {}) 
     } catch (e) { console.error('meal save', e); toast(navigator.onLine === false ? 'לא נשמר: אין רשת' : 'לא נשמר. הפריט לא נכנס, אפשר לנסות שוב', true); }
   };
   const fromCode = (txt) => {
-    const p = parse(txt);
-    if (!p || !(p.kcal >= 0)) { toast('לא נמצאה תוצאה מהתחנה. חוזרים לתחנה ולוחצים "העתק לג׳רני"', true); return false; }
-    add({ source: p.src === 'label' ? 'label' : p.src === 'text' ? 'text' : 'photo', kcal: p.kcal, kcal_low: p.lo ?? null, kcal_high: p.hi ?? null, protein: p.p ?? null, carbs: p.c ?? null, fat: p.f ?? null, fiber: p.fib ?? null, veg_g: p.veg ?? null,
-      confidence: ['high', 'medium', 'low'].includes(p.conf) ? p.conf : null, items: Array.isArray(p.items) ? p.items.slice(0, 20) : [], hidden_fat: p.fat || null },
+    const p = clean(parse(txt));
+    if (!p) { toast('לא נמצאה תוצאה מהתחנה. חוזרים לתחנה ולוחצים "העתק לג׳רני"', true); return false; }
+    add({ source: p.src, kcal: p.kcal, kcal_low: p.lo ?? null, kcal_high: p.hi ?? null, protein: p.p ?? null, carbs: p.c ?? null, fat: p.f ?? null, fiber: p.fib ?? null, veg_g: p.veg ?? null,
+      confidence: ['high', 'medium', 'low'].includes(p.conf) ? p.conf : null, items: p.items, hidden_fat: p.fat },
       `נוסף ל${SLOT_NAME[slot]}: ${fmtNum(p.kcal)} קק״ל, ${fmtNum(p.p)} ג׳ חלבון`);
     return true;
   };
