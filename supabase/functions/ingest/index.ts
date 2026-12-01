@@ -25,6 +25,20 @@ const num = (v: unknown) => {
   else s = s.replace(',', '.');
   const n = Number(s); return s !== '' && Number.isFinite(n) ? n : null;
 };
+// Durations: plain minutes, seconds (>=600), "1:05[:30]", or words like "1 שעה 5 דקות" / "1 hr 5 min".
+const minutes = (v: unknown) => {
+  if (v == null) return null;
+  const t = String(v).trim();
+  const clock = t.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  if (clock) return Number(clock[1]) * 60 + Number(clock[2]) + (clock[3] ? Number(clock[3]) / 60 : 0);
+  const h = t.match(/(\d+(?:[.,]\d+)?)\s*(?:שעות|שעה|ש׳|ש'|hours?|hrs?|h\b)/i);
+  const m = t.match(/(\d+(?:[.,]\d+)?)\s*(?:דקות|דקה|דק׳|דק'|דק|minutes?|mins?|m\b)/i);
+  const sec = t.match(/(\d+(?:[.,]\d+)?)\s*(?:שניות|שנייה|שנ׳|seconds?|secs?|s\b)/i);
+  const f = (x: RegExpMatchArray | null) => x ? Number(x[1].replace(',', '.')) : 0;
+  if (h || m || sec) return f(h) * 60 + f(m) + f(sec) / 60;
+  const n = num(t); if (n == null) return null;
+  return n >= 600 && n < 36000 ? n / 60 : n; // a shortcut that sums sample durations may send seconds
+};
 const km = (v: unknown) => { let k = num(v); if (k != null && k > 100 && k < 100000) k = k / 1000; return k != null && k >= 0 && k <= 100 ? Math.round(k * 100) / 100 : null; };
 
 const WALK_KM = 3, WALK_MIN = 25, NIKE_KM = 1;
@@ -52,10 +66,19 @@ Deno.serve(async (req) => {
     let d = b - a; if (d <= 0) d += 1440; row.sleep_h = Math.round(d / 6) / 10;
   }
   const nikeKm = km(body.nike_km);
-  // Minutes; a shortcut that sums sample durations may send seconds instead.
-  let nm = num(body.nike_min); if (nm != null && nm >= 600 && nm < 36000) nm = nm / 60;
+  const nm = minutes(body.nike_min);
   const nikeMin = nm != null && nm > 0 && nm < 600 ? Math.round(nm) : null;
   const nk = num(body.nike_kcal); const nikeKcal = nk != null && nk > 0 && nk < 3000 ? Math.round(nk) : null;
+  // Nike Run Club writes its distance to Health while the iPhone counts the same walk: the shortcut's
+  // "walking + running" sum then holds it twice. Remove Nike's share only when the day is clearly inflated
+  // (over 1 m per step), and never below what the steps themselves walked (0.7 m per step). Steps are never touched.
+  const stepsN = row.steps as number | undefined;
+  if (row.distance_km != null && nikeKm != null && nikeKm > 0 && stepsN && stepsN > 0) {
+    const d = row.distance_km as number;
+    if (d * 1000 / stepsN > 1.0) row.distance_km = Math.round(Math.max(d - nikeKm, stepsN * 0.0007) * 100) / 100;
+  }
+  // Without a watch Health has no exercise minutes; the Nike session is the honest figure.
+  if (row.exercise_min == null && nikeMin != null) row.exercise_min = nikeMin;
   if (Object.keys(row).length <= 2 && nikeKm == null) return json({ error: 'nothing to save' }, 400);
   const { error } = await sb.from('daily_logs').upsert(row, { onConflict: 'user_id,day' });
   if (error) return json({ error: error.message }, 500);

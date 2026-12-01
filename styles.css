@@ -601,3 +601,10 @@ input[type=date]{background:var(--surface-2);border:1px solid var(--line);color:
 .ss-foot i{width:7px;height:7px;border-radius:50%;border:1px solid #F2E6D8;flex:none}
 .ss-foot.on i{background:#F2E6D8}
 .ss-foot.on{color:var(--text)}
+
+/* trust in the coach's targets */
+.jm-trust{margin:12px 16px 0}
+.jm-bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin:4px 0 8px}
+.jm-bar i{display:block;height:100%;background:var(--accent);border-radius:4px;transition:width .6s ease}
+.jm-trust-n{display:flex;gap:16px}
+.jm-trust p{margin:6px 0 0}

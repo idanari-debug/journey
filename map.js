@@ -75,6 +75,21 @@ function weekStretch() {
   </div>`;
 }
 
+// How much the coach can trust its own targets (journey_calc.confidence), and what is missing to raise it.
+// Full trust = 14 complete days and 8 weigh-ins in the 21-day window. Numbers come from the server, never computed here.
+function trustCard() {
+  const C = data.calc; if (!C?.confidence) return '';
+  const w = Number(C.confidence.w) || 0, cd = Number(C.complete_days) || 0, wi = Number(C.weighins) || 0;
+  const needD = Math.max(0, 14 - cd), needW = Math.max(0, 8 - wi);
+  const miss = [needD ? `עוד <span class="num">${needD}</span> ימים שלמים` : '', needW ? `עוד <span class="num">${needW}</span> שקילות` : ''].filter(Boolean).join(' ו');
+  return `<div class="card jm-trust">
+    <div class="jm-next-h"><b>דיוק היעדים של המאמן</b><span class="muted small">${esc(C.confidence.label || '')}</span></div>
+    <div class="jm-bar"><i style="width:${Math.round(w * 100)}%"></i></div>
+    <div class="jm-trust-n small"><span>ימים שלמים <b class="num">${Math.min(cd, 14)}</b>/<span class="num">14</span></span><span>שקילות <b class="num">${Math.min(wi, 8)}</b>/<span class="num">8</span></span></div>
+    <p class="small muted">${miss ? `${miss} בשלושת השבועות האחרונים, והמאמן יקבע יעדים מהגוף שלך ולא מנוסחה. ארבע שקילות בשבוע מספיקות.` : 'המאמן מכייל את היעדים מהנתונים שלך עצמך.'}</p>
+  </div>`;
+}
+
 export function mapHtml() {
   const J = journeyIndex();
   const pos = Math.min(12, J.index * 12 / 100);
@@ -109,6 +124,7 @@ export function mapHtml() {
       ${fp.length ? `<p class="small jm-fp-line"><span class="jm-fp-dot"></span><span>${fp.length === 1 ? 'יום שלם אחד' : `${fp.length} ימים שלמים`} מאז המדידה האחרונה, וכל אחד השאיר עקבה על הדרך. המדידה הבאה תקבע כמה התקדמת.</span></p>` : ''}
     </div>
     ${weekStretch()}
+    ${trustCard()}
   </section>`;
 }
 

@@ -304,6 +304,15 @@ const r1 = (n) => Math.round(n * 10) / 10;
 // Credit rises from 0 at the floor to full at the goal, so a real shortfall costs real points.
 const ramp = (v, floor, goal) => clamp((v - floor) / (goal - floor));
 
+// Rest days earn the training credit only up to REST_PER_WEEK per Sunday–Saturday week (in date order).
+// A rest day on which he trained anyway counts as a training day, not as rest.
+export const REST_PER_WEEK = 2;
+const trainedOn = (d) => logFor(d)?.trained === true || store.workouts.some(w => w.day === d);
+export function restRank(day) {
+  const start = weekStart(day); let n = 0;
+  for (let d = start; d <= day; d = shiftDay(d, 1)) if (logFor(d)?.rest_day && !trainedOn(d)) n++;
+  return n;
+}
 export function dayScore(day) {
   const t = targets(), S = daySupplies(day), l = S.log || {};
   const complete = isCompleteDay(day);
@@ -314,7 +323,8 @@ export function dayScore(day) {
     c.kcal = { s: clamp(1 - off / 400), v: k, side: k < t.kcal_lo ? 'low' : k > t.kcal_hi ? 'high' : 'in' };
   }
   if (S.sleep.v != null) c.sleep = { s: ramp(S.sleep.v, 5, t.sleep_h), v: S.sleep.v };
-  if (S.train.v === true || S.train.v === 'rest') c.train = { s: 1, v: S.train.v };
+  if (S.train.v === true || (S.train.v === 'rest' && trainedOn(day))) c.train = { s: 1, v: true };
+  else if (S.train.v === 'rest') c.train = restRank(day) <= REST_PER_WEEK ? { s: 1, v: 'rest' } : { s: 0, v: 'rest_over' };
   else if (S.train.v === false) c.train = { s: 0, v: false };
   if (S.steps.v != null) c.steps = { s: ramp(S.steps.v, 3000, t.steps), v: S.steps.v };
   const wml = l.water_ml != null ? Number(l.water_ml) : (day >= WATER_FROM && day < iso() ? 0 : null);
@@ -338,7 +348,7 @@ function scoreLine(k, x, t, good) {
     case 'protein': return good ? `חלבון ${n(x.v)} גרם` : `חלבון ${n(x.v)} מתוך ${t.protein_lo} גרם. מנת חלבון בארוחה הראשונה סוגרת את רוב הפער`;
     case 'kcal': return good ? `קלוריות בתוך הטווח, ${n(x.v)}` : x.side === 'high' ? `${n(x.v)} קלוריות, מעל הטווח. היום כדאי ארוחת ערב קלה יותר` : `${n(x.v)} קלוריות, מתחת לטווח. אכילה נמוכה מדי פוגעת בשריר ובאנרגיה באימון`;
     case 'sleep': return good ? `${n(x.v, 1)} שעות שינה` : `${n(x.v, 1)} שעות שינה. נסה להירדם חצי שעה מוקדם יותר`;
-    case 'train': return good ? (x.v === 'rest' ? 'יום מנוחה מתוכנן' : 'היה אימון') : 'לא היה אימון ולא יום מנוחה מתוכנן';
+    case 'train': return good ? (x.v === 'rest' ? 'יום מנוחה מתוכנן' : 'היה אימון') : x.v === 'rest_over' ? `יום מנוחה מעבר ל־${REST_PER_WEEK} בשבוע, ולכן בלי זיכוי. גם הליכה של חצי שעה נחשבת אימון` : 'לא היה אימון ולא יום מנוחה מתוכנן';
     case 'steps': return good ? `${n(x.v)} צעדים` : `${n(x.v)} צעדים. הליכה של 20 דקות מוסיפה בערך 2,500`;
     case 'water': return good ? `${n(x.v / 1000, 1)} ליטר מים` : `${n(x.v / 1000, 1)} ליטר מים. בקבוק ליד כל ארוחה סוגר את זה`;
   }
