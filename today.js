@@ -1,7 +1,7 @@
 // Journey — "היום": opens in the world, supplies fill themselves, one "next thing" at a time.
 import { store, patchLog, logFor, mealsFor, addNote, addWorkout } from './data.js';
 import { journeyIndex, daySupplies, weighWeek, goals, targets, sleepHours, lastMeasureDate, REGIONS, isCompleteDay } from './engine.js';
-import { esc, iso, shiftDay, daysBetween, fmtDay, fmtNum, hourNow, sheet, toast, reduced } from './ui.js';
+import { esc, iso, shiftDay, daysBetween, fmtDay, fmtNum, hourNow, sheet, toast, reduced, savedOrder, bindOrderButton, ICON_ORDER } from './ui.js';
 import { openMeals, mealsHtml, slotOf } from './meals.js';
 import { openMeasure } from './measure.js';
 import { openTraining } from './training.js';
@@ -74,14 +74,7 @@ export function renderToday(view, { go }) {
   view.querySelectorAll('[data-add-slot]').forEach(b => b.onclick = () => openMeals(day, b.dataset.addSlot));
   view.querySelector('[data-note]').onclick = openNote;
   view.querySelectorAll('[data-tile]').forEach(t => t.onclick = () => tileAction(t.dataset.tile, t));
-  const wt = view.querySelector('[data-tile="water"]');
-  if (wt) { let lp = null, long = false;
-    const start = () => { long = false; lp = setTimeout(() => { long = true; openWater(); }, 550); };
-    const stop = () => clearTimeout(lp);
-    wt.addEventListener('touchstart', start, { passive: true }); wt.addEventListener('touchend', stop); wt.addEventListener('touchmove', stop, { passive: true });
-    wt.addEventListener('contextmenu', e => { e.preventDefault(); });
-    wt.onclick = (e) => { if (long) { e.preventDefault(); long = false; return; } tileAction('water', wt); };
-  }
+  bindOrderButton(view.querySelector('[data-order-tiles]'), view.querySelector('[data-tiles]'), 'today', () => renderToday(view, { go }));
   view.querySelector('[data-qa="food"]').onclick = () => openMeals(day);
   view.querySelector('[data-qa="train"]').onclick = () => openTrainingFor(day);
   view.querySelector('[data-qa="note"]').onclick = openNote;
@@ -129,7 +122,7 @@ const IC = {
   water: 'M10 3h4v3l2 3v10a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2V9l2-3zM8 13h8'
 };
 function tile(key, { title, value, status, state, p = null, wide = false }) {
-  return `<button class="tile ${state} ${wide ? 'wide' : ''}" data-tile="${key}">
+  return `<button class="tile ${state} ${wide ? 'wide' : ''}" data-tile="${key}" data-key="${key}">
     <span class="tile-ic"><svg viewBox="0 0 24 24"><path d="${IC[key]}"/></svg></span>
     <span class="tile-t">${title}</span>
     <span class="tile-v">${value}</span>
@@ -166,7 +159,7 @@ function boardHtml(d, S) {
     : { title: 'אימון', value: 'עוד לא', status: 'לחיצה לרישום', state: (isToday && h < 15) ? 'auto' : 'todo' } });
   const wml = Number(l.water_ml) || 0, bml = Number(t.bottle_ml) || 750, wgoal = Math.round((Number(t.water_l) || 3) * 1000);
   tiles.push({ k: 'water', o: { title: 'מים', value: `<span class="num">${fmtNum(wml / 1000, 1)}</span><small> / ${fmtNum(wgoal / 1000, 1)} ל׳</small>`,
-    status: wml >= wgoal ? 'ביעד' : `לחיצה = עוד בקבוק (<span class="num">${fmtNum(bml / 1000, 2)}</span> ל׳)`,
+    status: wml >= wgoal ? 'ביעד' : 'לחיצה למילוי הבקבוק',
     state: wml >= wgoal ? 'done' : (isToday && h < 23 ? 'auto' : 'todo'), p: wml / wgoal } });
   tiles.push({ k: 'creatine', o: l.creatine === true
     ? { title: 'קריאטין', value: 'לקחתי', status: '5 גרם', state: 'done' }
@@ -182,22 +175,19 @@ function boardHtml(d, S) {
       : { title: 'שקילה', value: 'תיעוד שקילה', status: WW.missing ? `${wkLine} · בבוקר, לפני אוכל` : `${wkLine} · ההתחייבות נסגרה`, state: 'auto', optional: true } });
   const tasks = tiles.filter(x => ['sleep', 'water', 'train', 'creatine', 'weight', 'measure'].includes(x.k) && !x.o.optional);
   const done = tasks.filter(x => x.o.state === 'done').length;
+  const order = savedOrder('today', tiles.map(x => x.k));
+  tiles.sort((a, b) => order.indexOf(a.k) - order.indexOf(b.k));
   return `<section class="card board">
     <div class="card-h"><h2>${isToday ? 'היום שלך' : 'היום הזה'}</h2><span class="board-count"><span class="num">${done}/${tasks.length}</span> סגור</span></div>
     <div class="board-bar"><i style="--w:${Math.round(done / Math.max(1, tasks.length) * 100)}%"></i></div>
-    <div class="tiles">${tiles.map(x => tile(x.k, x.o)).join('')}</div>
+    <div class="tiles" data-tiles>${tiles.map(x => tile(x.k, x.o)).join('')}</div>
+    <div class="order-bar in-card"><button class="order-btn" data-order-tiles>${ICON_ORDER}<span>סידור הכרטיסים</span></button></div>
   </section>`;
 }
 
 function tileAction(k, el) {
   const l = logFor(day) || {};
-  if (k === 'water') {
-    const bml = Number(targets().bottle_ml) || 750, next = (Number(l.water_ml) || 0) + bml;
-    el.classList.add('pop');
-    patchLog(day, { water_ml: next });
-    toast(`עוד בקבוק · ${fmtNum(next / 1000, 1)} ליטר היום. לחיצה ארוכה לתיקון`);
-    return;
-  }
+  if (k === 'water') { openWater(); return; }
   if (k === 'creatine') {
     const was = l.creatine === true;
     el.classList.add('pop');
@@ -314,17 +304,61 @@ function openNote() {
 
 export const resetDay = () => { day = iso(); };
 
-// Water: a tap adds a bottle; a long press opens this sheet to fix the total.
+// Water: a bottle you fill with your finger. Drag up or down for the exact amount, or use the quick buttons.
+// Nothing is saved until "שמירה", so a wrong touch is never a problem.
 function openWater() {
-  const t = targets(), bml = Number(t.bottle_ml) || 750;
-  let v = Number((logFor(day) || {}).water_ml) || 0;
-  const s = sheet(`<h2>מים היום</h2>
-    <p class="muted small">כל לחיצה על הכרטיס מוסיפה בקבוק אחד. כאן מתקנים אם נלחץ בטעות. קפה, תה ומרק נספרים גם הם.</p>
-    <div class="water-step"><button class="btn ghost" data-m aria-label="בקבוק אחד פחות">−</button><b class="num" data-v></b><button class="btn ghost" data-p aria-label="בקבוק אחד יותר">+</button></div>
+  const t = targets(), bml = Number(t.bottle_ml) || 750, goal = Math.round((Number(t.water_l) || 3) * 1000);
+  const start = Number((logFor(day) || {}).water_ml) || 0;
+  const MAX = Math.max(4000, Math.ceil((start + 500) / 1000) * 1000);
+  let v = start;
+  const s = sheet(`<h2>מים ${day === iso() ? 'היום' : 'ביום הזה'}</h2>
+    <div class="wb">
+      <div class="wb-side">
+        <b class="wb-v"><span class="num" data-v></span><small> ליטר</small></b>
+        <span class="muted small" data-left></span>
+        <div class="wb-quick">
+          <button class="chip" data-add="250">+<span class="num">250</span> מ״ל</button>
+          <button class="chip" data-add="500">+<span class="num">500</span> מ״ל</button>
+          <button class="chip" data-add="${bml}">+ בקבוק</button>
+          <button class="chip ghost" data-add="-250">−<span class="num">250</span></button>
+        </div>
+      </div>
+      <div class="wb-bottle" data-bottle aria-label="גרירה למעלה ולמטה קובעת את הכמות" role="slider" aria-valuemin="0" aria-valuemax="${MAX}">
+        <svg viewBox="0 0 120 300" aria-hidden="true">
+          <defs><clipPath id="wbClip"><path d="M44 8h32v26c0 8 20 16 20 34v206a18 18 0 0 1-18 18H42a18 18 0 0 1-18-18V68c0-18 20-26 20-34z"/></clipPath>
+            <linearGradient id="wbWater" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7FD3F7"/><stop offset="1" stop-color="#2F8FD8"/></linearGradient></defs>
+          <g clip-path="url(#wbClip)"><rect x="0" y="0" width="120" height="300" fill="rgba(255,255,255,.05)"/>
+            <rect data-fill x="0" width="120" height="300" fill="url(#wbWater)"/>
+            <rect data-wave x="-10" width="140" height="6" rx="3" fill="rgba(255,255,255,.35)"/></g>
+          <path d="M44 8h32v26c0 8 20 16 20 34v206a18 18 0 0 1-18 18H42a18 18 0 0 1-18-18V68c0-18 20-26 20-34z" fill="none" stroke="rgba(255,255,255,.55)" stroke-width="2.5"/>
+          <rect x="40" y="2" width="40" height="10" rx="3" fill="rgba(255,255,255,.55)"/>
+          <line data-goal x1="18" x2="102" stroke="#FFC28A" stroke-width="1.5" stroke-dasharray="4 4"/>
+        </svg>
+        <span class="wb-goal small" data-goal-l>יעד <span class="num">${fmtNum(goal / 1000, 1)}</span></span>
+      </div>
+    </div>
+    <p class="muted small">קפה, תה ומרק נספרים גם הם. שום דבר לא נשמר עד שלוחצים "שמירה".</p>
     <button class="btn" data-ok>שמירה</button>`);
-  const out = s.el.querySelector('[data-v]'), show = () => { out.textContent = `${fmtNum(v / 1000, 2)} ל׳`; };
+  const TOP = 34, BOT = 292; // fillable height inside the bottle, in svg units
+  const yOf = (ml) => BOT - (BOT - TOP) * Math.min(1, ml / MAX);
+  const fill = s.el.querySelector('[data-fill]'), wave = s.el.querySelector('[data-wave]');
+  const gl = s.el.querySelector('[data-goal]'), gll = s.el.querySelector('[data-goal-l]');
+  gl.setAttribute('y1', yOf(goal)); gl.setAttribute('y2', yOf(goal)); gll.style.top = `${yOf(goal) / 300 * 100}%`;
+  const show = () => {
+    const y = yOf(v); fill.setAttribute('y', y); wave.setAttribute('y', y - 3);
+    s.el.querySelector('[data-v]').textContent = fmtNum(v / 1000, 2);
+    s.el.querySelector('[data-left]').textContent = v >= goal ? 'ביעד היומי' : `חסרים ${fmtNum((goal - v) / 1000, 2)} ליטר ליעד`;
+  };
   show();
-  s.el.querySelector('[data-m]').onclick = () => { v = Math.max(0, v - bml); show(); };
-  s.el.querySelector('[data-p]').onclick = () => { v = Math.min(10000, v + bml); show(); };
-  s.el.querySelector('[data-ok]').onclick = () => { patchLog(day, { water_ml: v }); s.close(); toast('נשמר'); };
+  const bottle = s.el.querySelector('[data-bottle]');
+  const setFromY = (clientY) => {
+    const r = bottle.getBoundingClientRect(), y = (clientY - r.top) / r.height * 300;
+    v = Math.max(0, Math.min(MAX, Math.round((BOT - y) / (BOT - TOP) * MAX / 50) * 50)); show();
+  };
+  bottle.addEventListener('pointerdown', e => { e.preventDefault(); bottle.setPointerCapture(e.pointerId); setFromY(e.clientY); bottle.dataset.drag = '1'; });
+  bottle.addEventListener('pointermove', e => { if (bottle.dataset.drag) setFromY(e.clientY); });
+  const end = () => { delete bottle.dataset.drag; };
+  bottle.addEventListener('pointerup', end); bottle.addEventListener('pointercancel', end);
+  s.el.querySelectorAll('[data-add]').forEach(b => b.onclick = () => { v = Math.max(0, Math.min(MAX, v + Number(b.dataset.add))); show(); });
+  s.el.querySelector('[data-ok]').onclick = () => { patchLog(day, { water_ml: v }); s.close(); toast(`נשמר · ${fmtNum(v / 1000, 2)} ליטר`); };
 }

@@ -1,5 +1,5 @@
 // Journey service worker — caches the app shell so it opens instantly and offline.
-const CACHE = 'journey-shell-v26';
+const CACHE = 'journey-shell-v27';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'auth.js', 'today.js', 'data.js', 'engine.js', 'ui.js', 'meals.js', 'measure.js', 'route.js', 'world.js', 'cards.js', 'settings.js', 'journey.js', 'training.js', 'push.js', 'evening.js', 'observe.js', 'daily.js', 'map.js', 'assets/world/1-coast.jpg', 'assets/world/2-hills.jpg', 'assets/world/3-crater.jpg', 'assets/world/4-summit.jpg', 'assets/world/map.jpg', 'manifest.webmanifest',
   'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
@@ -31,10 +31,12 @@ self.addEventListener('fetch', e => {
 self.addEventListener('push', e => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data && e.data.text() }; }
-  e.waitUntil(self.registration.showNotification(d.title || 'ג׳רני', {
-    body: d.body || '', tag: d.tag || 'journey', icon: 'icons/icon-192.png', badge: 'icons/icon-192.png',
+  // The icon keeps a badge until the app is opened, so a reminder that slipped by is still visible.
+  const badge = self.navigator && self.navigator.setAppBadge ? self.navigator.setAppBadge(1).catch(() => {}) : Promise.resolve();
+  e.waitUntil(Promise.all([badge, self.registration.showNotification(d.title || 'ג׳רני', {
+    body: d.body || '', tag: d.tag || 'journey', renotify: true, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png',
     data: { url: d.url || '#today' }, lang: 'he', dir: 'rtl'
-  }));
+  })]));
 });
 self.addEventListener('notificationclick', e => {
   e.notification.close();

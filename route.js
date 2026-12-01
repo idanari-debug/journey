@@ -116,8 +116,8 @@ function trailSvg(J) {
   const here = done.length ? done[done.length - 1] : P[0];
   const bandY = (st) => st >= 12 ? 0 : (P[st].y + P[st - 1].y) / 2;
   const bands = [
-    { r: REGIONS[0], y1: H, y2: bandY(4) }, { r: REGIONS[1], y1: bandY(4), y2: bandY(8) },
-    { r: REGIONS[2], y1: bandY(8), y2: bandY(12) }, { r: REGIONS[3], y1: bandY(12), y2: 0 }
+    { r: REGIONS[0], y1: H, y2: bandY(REGIONS[1].from) }, { r: REGIONS[1], y1: bandY(REGIONS[1].from), y2: bandY(REGIONS[2].from) },
+    { r: REGIONS[2], y1: bandY(REGIONS[2].from), y2: bandY(REGIONS[3].from) }, { r: REGIONS[3], y1: bandY(REGIONS[3].from), y2: 0 }
   ];
   return `<svg viewBox="0 0 ${W} ${H}" class="route-svg" role="img" aria-label="המסלול: תחנה ${J.station} מתוך 12">
     <defs>
