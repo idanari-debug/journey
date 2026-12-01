@@ -1,13 +1,15 @@
 // Journey — food: items grouped into meals (breakfast, lunch, dinner, snacks).
 // A meal can hold several items: two plates photographed apart, a protein shake added later, a fixed item.
 import { store, addMeal, deleteMeal, addFixedMeal, updateMeal, updateFixedMeal, removeFixedMeal, sb } from './data.js';
-import { esc, iso, fmtNum, sheet, toast, hourNow } from './ui.js';
+import { esc, iso, fmtNum, sheet, toast, hourNow, shiftDay } from './ui.js';
+// Local calendar day of a timestamp (the phone's clock, Israel).
+const isoOf = (ts) => { const d = new Date(ts); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 
 export const STATION_URL = 'https://claude.ai/artifact/5FUPfTohNMTnUkYxhyJShq';
 export const SLOTS = [['breakfast', 'בוקר'], ['lunch', 'צהריים'], ['dinner', 'ערב'], ['snack', 'נשנושים ותוספות']];
 const SLOT_NAME = Object.fromEntries(SLOTS);
 const CONF = { high: 'ביטחון גבוה', medium: 'ביטחון בינוני', low: 'ביטחון נמוך' };
-const SRC = { photo: 'צילום', fixed: 'קבוע', manual: 'הערכה', barcode: 'ברקוד', label: 'תווית' };
+const SRC = { photo: 'צילום', fixed: 'קבוע', manual: 'הערכה', barcode: 'ברקוד', label: 'תווית', text: 'תיאור במילים' };
 
 export const slotNow = () => { const h = hourNow(); return h < 11 ? 'breakfast' : h < 16 ? 'lunch' : 'dinner'; };
 export const slotOf = (m) => m.slot || (() => { const h = new Date(m.eaten_at).getHours(); return h < 11 ? 'breakfast' : h < 16 ? 'lunch' : 'dinner'; })();
@@ -172,6 +174,17 @@ const setPending = (v) => { try { v ? localStorage.setItem(PENDING, JSON.stringi
 const getPending = () => { try { const v = JSON.parse(localStorage.getItem(PENDING) || 'null'); return v && Date.now() - v.t < 2 * 3600e3 ? v : null; } catch { return null; } };
 export function checkPendingPaste() { const p = getPending(); if (p && !document.querySelector('.sheet-back')) openMeals(p.day, p.slot, { returning: true }); }
 
+// Distinct meals from the last 3 weeks in this part of the day (not fixed items: those have their own grid), newest first.
+function recentFor(slot, day) {
+  const from = shiftDay(day, -21), seen = new Set(), out = [];
+  for (const m of store.meals.slice().reverse()) {
+    const d = isoOf(m.eaten_at); if (d >= day || d < from || m.fixed_meal_id || slotOf(m) !== slot) continue;
+    const key = titleOf(m).trim(); if (seen.has(key)) continue;
+    seen.add(key); out.push(m); if (out.length >= 4) break;
+  }
+  return out;
+}
+
 // Fixed items, the ones he uses most first.
 const byUse = (list) => {
   const n = {}; for (const m of store.meals) if (m.fixed_meal_id) n[m.fixed_meal_id] = (n[m.fixed_meal_id] || 0) + 1;
@@ -195,10 +208,14 @@ export function openMeals(day = iso(), slot = null, { returning = false } = {}) 
       <a class="path main" href="${STATION_URL}" target="_blank" rel="noopener" data-station>
         <span class="path-ic"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></span>
         <span><b>צילום או תמונה מהגלריה</b><small>נפתח בתחנת הארוחות. בסוף לוחצים "העתק לג'רני" וחוזרים לכאן</small></span></a>
+      <a class="path" href="${STATION_URL}#text" target="_blank" rel="noopener" data-station>
+        <span class="path-ic"><svg viewBox="0 0 24 24"><path d="M5 19h14M7 15l9-9 3 3-9 9H7z"/></svg></span>
+        <span><b>שכחתי לצלם · תיאור במילים</b><small>בתחנה בוחרים "במילים", כותבים מה אכלת, ועונים על עד 3 שאלות קצרות לדיוק</small></span></a>
       <button class="path" data-paste>
         <span class="path-ic"><svg viewBox="0 0 24 24"><rect x="6" y="4" width="12" height="16" rx="2"/><path d="M9 4h6v3H9z"/></svg></span>
         <span><b>הדבקה מהתחנה</b><small>אם כבר העתקת תוצאה</small></span></button>
     </div>
+    <div data-recent></div>
     <div class="paste-box hidden" data-pastebox><label class="paste-zone"><textarea data-code rows="2" dir="ltr" aria-label="הדבקת התוצאה"></textarea><span class="pz-hint"><span class="pz-ic"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#24252A" stroke-width="2" stroke-linejoin="round"><rect x="6" y="4" width="12" height="16" rx="2"/><path d="M9 4h6v3H9z"/></svg></span>נגיעה ארוכה כאן, ואז <b>הדבק</b></span></label><button class="btn ghost" data-parse>הוספה</button></div>
     ${fixed.length ? `<div class="fx-head mt"><h4>פריטים קבועים <span class="muted small num">${fixed.length}</span></h4><button class="link small-link" data-manage>עריכה</button></div>
       ${fixed.length > 6 ? `<input class="ta fx-search" data-fx-search placeholder="חיפוש פריט קבוע" aria-label="חיפוש פריט קבוע">` : ''}
@@ -212,7 +229,7 @@ export function openMeals(day = iso(), slot = null, { returning = false } = {}) 
       <div class="inline-in"><input class="num-in num" inputmode="numeric" data-qk placeholder="קק״ל"><input class="num-in num" inputmode="numeric" data-qp placeholder="חלבון"></div>
       <button class="btn ghost" data-quick>הוספה</button></details>`, { onClose: () => {} });
 
-  s.el.querySelectorAll('[data-slot] button').forEach(b => b.onclick = () => { slot = b.dataset.v; s.el.querySelectorAll('[data-slot] button').forEach(x => x.classList.toggle('on', x === b)); s.el.querySelector('[data-title]').textContent = `הוספת פריט ל${SLOT_NAME[slot].split(' ')[0]}`; });
+  s.el.querySelectorAll('[data-slot] button').forEach(b => b.onclick = () => { slot = b.dataset.v; s.el.querySelectorAll('[data-slot] button').forEach(x => x.classList.toggle('on', x === b)); s.el.querySelector('[data-title]').textContent = `הוספת פריט ל${SLOT_NAME[slot].split(' ')[0]}`; drawRecent(); });
   const add = async (meal, msg) => {
     try {
       const saved = await addMeal({ eaten_at: whenFor(day), slot, ...meal });
@@ -223,7 +240,7 @@ export function openMeals(day = iso(), slot = null, { returning = false } = {}) 
   const fromCode = (txt) => {
     const p = parse(txt);
     if (!p || !(p.kcal >= 0)) { toast('לא נמצאה תוצאה מהתחנה. חוזרים לתחנה ולוחצים "העתק לג׳רני"', true); return false; }
-    add({ source: p.src === 'label' ? 'label' : 'photo', kcal: p.kcal, kcal_low: p.lo ?? null, kcal_high: p.hi ?? null, protein: p.p ?? null, carbs: p.c ?? null, fat: p.f ?? null, fiber: p.fib ?? null, veg_g: p.veg ?? null,
+    add({ source: p.src === 'label' ? 'label' : p.src === 'text' ? 'text' : 'photo', kcal: p.kcal, kcal_low: p.lo ?? null, kcal_high: p.hi ?? null, protein: p.p ?? null, carbs: p.c ?? null, fat: p.f ?? null, fiber: p.fib ?? null, veg_g: p.veg ?? null,
       confidence: ['high', 'medium', 'low'].includes(p.conf) ? p.conf : null, items: Array.isArray(p.items) ? p.items.slice(0, 20) : [], hidden_fat: p.fat || null },
       `נוסף ל${SLOT_NAME[slot]}: ${fmtNum(p.kcal)} קק״ל, ${fmtNum(p.p)} ג׳ חלבון`);
     return true;
@@ -232,7 +249,23 @@ export function openMeals(day = iso(), slot = null, { returning = false } = {}) 
     try { const t = await navigator.clipboard.readText(); if (parse(t)) { fromCode(t); return; } } catch {}
     s.el.querySelector('[data-pastebox]').classList.remove('hidden'); s.el.querySelector('[data-code]').focus();
   };
-  s.el.querySelector('[data-station]').onclick = () => setPending({ day, slot, t: Date.now() });
+  s.el.querySelectorAll('[data-station]').forEach(a => a.onclick = () => setPending({ day, slot, t: Date.now() }));
+  // Memory aid: meals he logged before in this part of the day. One tap repeats one exactly, with all its values.
+  const drawRecent = () => {
+    const box = s.el.querySelector('[data-recent]'); if (!box) return;
+    const list = recentFor(slot, day);
+    box.innerHTML = list.length ? `<div class="fx-head mt"><h4>אכלת שוב משהו מאלה?</h4><span class="muted small">מ${SLOT_NAME[slot].split(' ')[0]} בשבועות האחרונים</span></div>
+      <div class="fx-grid">${list.map(m => `<button class="fx" data-again="${esc(m.id)}"><span class="fx-n">${esc(titleOf(m))}</span>
+        <span class="fx-m"><span><b class="num">${fmtNum(m.kcal)}</b> קק״ל</span><span><b class="num">${fmtNum(m.protein)}</b> ג׳ חלבון</span></span><span class="fx-plus" aria-hidden="true">+</span></button>`).join('')}</div>` : '';
+    box.querySelectorAll('[data-again]').forEach(b => b.onclick = () => {
+      const m = store.meals.find(x => x.id === b.dataset.again); if (!m) return;
+      b.classList.add('added');
+      const copy = {}; for (const k of ['source', 'kcal', 'kcal_low', 'kcal_high', 'protein', 'carbs', 'fat', 'fiber', 'veg_g', 'confidence', 'items', 'hidden_fat', 'note', 'fixed_meal_id']) if (m[k] != null) copy[k] = m[k];
+      if (!copy.note) copy.note = titleOf(m);
+      add(copy, `נוסף שוב: ${titleOf(m)}`);
+    });
+  };
+  drawRecent();
   s.el.querySelector('[data-paste]').onclick = tryClipboard;
   s.el.querySelector('[data-manage]')?.addEventListener('click', () => { s.close(); setTimeout(() => manageFixed(), 300); });
   // Paste anywhere it lands: as soon as a valid result is in the field, it is added.
