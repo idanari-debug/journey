@@ -2,7 +2,9 @@
 -- so the coach reads it instead of computing. Habits only, never the body, never moves the position.
 -- Weights: protein 25, kcal 20, sleep 15, train 15, steps 15, water 10. Credit ramps from a floor to the goal.
 -- A day not closed as complete (or without meals) is "partial": no score. Missing components are left out
--- and the weights re-normalize. Missing water counts as 0 from 2026-12-01 (for days that are over).
+-- and the weights re-normalize. Rest days earn the training credit only up to 2 per Sunday-Saturday week (in date order);
+-- a rest day on which he trained counts as training.
+-- Missing water counts as 0 from 2026-12-01 (for days that are over).
 -- Default range: the 7 days that ended yesterday (today is still in progress).
 create or replace function public.journey_day_scores(
   p_user uuid default auth.uid(),
@@ -36,7 +38,13 @@ with t as (
     case when b.protein is not null then least(1, greatest(0, (b.protein - t.protein_lo * 0.5) / (t.protein_lo * 0.5))) end c_protein,
     case when b.kcal is not null then least(1, greatest(0, 1 - (case when b.kcal < t.kcal_lo then t.kcal_lo - b.kcal when b.kcal > t.kcal_hi then b.kcal - t.kcal_hi else 0 end) / 400.0)) end c_kcal,
     case when b.sleep is not null then least(1, greatest(0, (b.sleep - 5) / (t.sleep_h - 5))) end c_sleep,
-    case when b.rest_day is true or b.trained is true or b.has_w then 1 when b.trained is false then 0 end c_train,
+    -- rest days earn the credit only up to 2 per Sunday-Saturday week, in date order; a rest day with training counts as training
+    case when b.trained is true or b.has_w then 1
+         when b.rest_day is true then case when (
+           select count(*) from daily_logs r where r.user_id = p_user and r.rest_day is true and r.trained is not true
+             and r.day between b.d - extract(dow from b.d)::int and b.d
+             and not exists (select 1 from workouts w2 where w2.user_id = p_user and w2.day = r.day)) <= 2 then 1 else 0 end
+         when b.trained is false then 0 end c_train,
     case when b.steps is not null then least(1, greatest(0, (b.steps - 3000) / (t.steps - 3000))) end c_steps,
     case when b.water is not null then least(1, greatest(0, (b.water - 1000) / (t.water_l * 1000 - 1000))) end c_water
   from base b, t
@@ -55,7 +63,7 @@ with t as (
       'protein', case when p_ is not null then jsonb_build_object('v', round(protein), 'credit', round(p_, 2)) end,
       'kcal', case when k_ is not null then jsonb_build_object('v', round(kcal), 'credit', round(k_, 2)) end,
       'sleep', case when c_sleep is not null then jsonb_build_object('v', sleep, 'credit', round(c_sleep, 2)) end,
-      'train', case when c_train is not null then jsonb_build_object('v', case when rest_day then 'rest' when c_train = 1 then 'yes' else 'no' end, 'credit', c_train) end,
+      'train', case when c_train is not null then jsonb_build_object('v', case when trained is true or has_w then 'yes' when rest_day and c_train = 1 then 'rest' when rest_day then 'rest_over' when c_train = 1 then 'yes' else 'no' end, 'credit', c_train) end,
       'steps', case when c_steps is not null then jsonb_build_object('v', steps, 'credit', round(c_steps, 2)) end,
       'water', case when c_water is not null then jsonb_build_object('v', water, 'credit', round(c_water, 2)) end)) comps
   from scored
