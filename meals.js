@@ -1,9 +1,7 @@
 // Journey — food: items grouped into meals (breakfast, lunch, dinner, snacks).
 // A meal can hold several items: two plates photographed apart, a protein shake added later, a fixed item.
 import { store, addMeal, deleteMeal, addFixedMeal, updateMeal, updateFixedMeal, removeFixedMeal, sb } from './data.js';
-import { esc, iso, fmtNum, sheet, toast, hourNow, shiftDay } from './ui.js';
-// Local calendar day of a timestamp (the phone's clock, Israel).
-const isoOf = (ts) => { const d = new Date(ts); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+import { esc, iso, fmtNum, sheet, toast, hourNow } from './ui.js';
 
 export const STATION_URL = 'https://claude.ai/artifact/5FUPfTohNMTnUkYxhyJShq';
 export const SLOTS = [['breakfast', 'בוקר'], ['lunch', 'צהריים'], ['dinner', 'ערב'], ['snack', 'נשנושים ותוספות']];
@@ -168,22 +166,18 @@ export const parse = (txt) => {
   try { return JSON.parse(decodeURIComponent(escape(atob(b)))); } catch { return null; }
 };
 
+// Paste, iPhone-proof: a big button reads the clipboard (iOS shows its own "הדבקה" bubble to confirm),
+// and a real visible field below it, where a long press anywhere gives the paste menu. Either way the item is added at once.
+const PASTE_UI = (attr) => `<div class="paste2">
+  <button class="btn" data-paste-now>${'<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="4" width="12" height="16" rx="2"/><path d="M9 4h6v3H9z"/></svg>'} הדבקת התוצאה</button>
+  <label class="paste-field"><span>או נגיעה ארוכה בשדה ו"הדבק":</span><textarea ${attr} rows="2" dir="ltr" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="JRN1:…" aria-label="הדבקת התוצאה"></textarea></label>
+  <p class="muted small center">הפריט נכנס לבד ברגע שהתוצאה מודבקת.</p></div>`;
+
 // When you go to the station, the app remembers where the item belongs and offers the paste on return.
 const PENDING = 'journey.pending';
 const setPending = (v) => { try { v ? localStorage.setItem(PENDING, JSON.stringify(v)) : localStorage.removeItem(PENDING); } catch {} };
 const getPending = () => { try { const v = JSON.parse(localStorage.getItem(PENDING) || 'null'); return v && Date.now() - v.t < 2 * 3600e3 ? v : null; } catch { return null; } };
 export function checkPendingPaste() { const p = getPending(); if (p && !document.querySelector('.sheet-back')) openMeals(p.day, p.slot, { returning: true }); }
-
-// Distinct meals from the last 3 weeks in this part of the day (not fixed items: those have their own grid), newest first.
-function recentFor(slot, day) {
-  const from = shiftDay(day, -21), seen = new Set(), out = [];
-  for (const m of store.meals.slice().reverse()) {
-    const d = isoOf(m.eaten_at); if (d >= day || d < from || m.fixed_meal_id || slotOf(m) !== slot) continue;
-    const key = titleOf(m).trim(); if (seen.has(key)) continue;
-    seen.add(key); out.push(m); if (out.length >= 4) break;
-  }
-  return out;
-}
 
 // Fixed items, the ones he uses most first.
 const byUse = (list) => {
@@ -198,11 +192,7 @@ export function openMeals(day = iso(), slot = null, { returning = false } = {}) 
     <div class="seg small" data-slot>${SLOTS.map(([k, n]) => `<button data-v="${k}" class="${k === slot ? 'on' : ''}">${n.split(' ')[0]}</button>`).join('')}</div>
     ${returning ? `<div class="return-box">
       <b>חזרת מהתחנה. נשאר צעד אחד:</b>
-      <label class="paste-zone" data-zone>
-        <textarea data-code-ret rows="2" dir="ltr" aria-label="הדבקת התוצאה"></textarea>
-        <span class="pz-hint"><span class="pz-ic"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#24252A" stroke-width="2" stroke-linejoin="round"><rect x="6" y="4" width="12" height="16" rx="2"/><path d="M9 4h6v3H9z"/></svg></span>נגיעה ארוכה כאן, ואז <b>הדבק</b></span>
-      </label>
-      <p class="muted small center">הפריט נכנס לבד ברגע שמדביקים. אין צורך בכפתור נוסף.</p>
+      ${PASTE_UI('data-code-ret')}
       <button class="link" data-cancel>לא עכשיו</button></div>` : ''}
     <div class="meal-paths ${returning ? 'hidden' : ''}">
       <a class="path main" href="${STATION_URL}" target="_blank" rel="noopener" data-station>
@@ -215,8 +205,7 @@ export function openMeals(day = iso(), slot = null, { returning = false } = {}) 
         <span class="path-ic"><svg viewBox="0 0 24 24"><rect x="6" y="4" width="12" height="16" rx="2"/><path d="M9 4h6v3H9z"/></svg></span>
         <span><b>הדבקה מהתחנה</b><small>אם כבר העתקת תוצאה</small></span></button>
     </div>
-    <div data-recent></div>
-    <div class="paste-box hidden" data-pastebox><label class="paste-zone"><textarea data-code rows="2" dir="ltr" aria-label="הדבקת התוצאה"></textarea><span class="pz-hint"><span class="pz-ic"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#24252A" stroke-width="2" stroke-linejoin="round"><rect x="6" y="4" width="12" height="16" rx="2"/><path d="M9 4h6v3H9z"/></svg></span>נגיעה ארוכה כאן, ואז <b>הדבק</b></span></label><button class="btn ghost" data-parse>הוספה</button></div>
+    <div class="paste-box hidden" data-pastebox>${PASTE_UI('data-code')}</div>
     ${fixed.length ? `<div class="fx-head mt"><h4>פריטים קבועים <span class="muted small num">${fixed.length}</span></h4><button class="link small-link" data-manage>עריכה</button></div>
       ${fixed.length > 6 ? `<input class="ta fx-search" data-fx-search placeholder="חיפוש פריט קבוע" aria-label="חיפוש פריט קבוע">` : ''}
       <div class="fx-grid">${byUse(fixed).map(f => `<button class="fx" data-fixed="${esc(f.id)}" data-fx-name="${esc(String(f.name).toLowerCase())}">
@@ -229,13 +218,13 @@ export function openMeals(day = iso(), slot = null, { returning = false } = {}) 
       <div class="inline-in"><input class="num-in num" inputmode="numeric" data-qk placeholder="קק״ל"><input class="num-in num" inputmode="numeric" data-qp placeholder="חלבון"></div>
       <button class="btn ghost" data-quick>הוספה</button></details>`, { onClose: () => {} });
 
-  s.el.querySelectorAll('[data-slot] button').forEach(b => b.onclick = () => { slot = b.dataset.v; s.el.querySelectorAll('[data-slot] button').forEach(x => x.classList.toggle('on', x === b)); s.el.querySelector('[data-title]').textContent = `הוספת פריט ל${SLOT_NAME[slot].split(' ')[0]}`; drawRecent(); });
+  s.el.querySelectorAll('[data-slot] button').forEach(b => b.onclick = () => { slot = b.dataset.v; s.el.querySelectorAll('[data-slot] button').forEach(x => x.classList.toggle('on', x === b)); s.el.querySelector('[data-title]').textContent = `הוספת פריט ל${SLOT_NAME[slot].split(' ')[0]}`; });
   const add = async (meal, msg) => {
     try {
       const saved = await addMeal({ eaten_at: whenFor(day), slot, ...meal });
       setPending(null); s.close();
       setTimeout(() => afterAdd(day, slot, saved, meal.source !== 'fixed'), 300);
-    } catch (e) { toast('לא נשמר, בדוק רשת', true); }
+    } catch (e) { console.error('meal save', e); toast(navigator.onLine === false ? 'לא נשמר: אין רשת' : 'לא נשמר. הפריט לא נכנס, אפשר לנסות שוב', true); }
   };
   const fromCode = (txt) => {
     const p = parse(txt);
@@ -250,33 +239,19 @@ export function openMeals(day = iso(), slot = null, { returning = false } = {}) 
     s.el.querySelector('[data-pastebox]').classList.remove('hidden'); s.el.querySelector('[data-code]').focus();
   };
   s.el.querySelectorAll('[data-station]').forEach(a => a.onclick = () => setPending({ day, slot, t: Date.now() }));
-  // Memory aid: meals he logged before in this part of the day. One tap repeats one exactly, with all its values.
-  const drawRecent = () => {
-    const box = s.el.querySelector('[data-recent]'); if (!box) return;
-    const list = recentFor(slot, day);
-    box.innerHTML = list.length ? `<div class="fx-head mt"><h4>אכלת שוב משהו מאלה?</h4><span class="muted small">מ${SLOT_NAME[slot].split(' ')[0]} בשבועות האחרונים</span></div>
-      <div class="fx-grid">${list.map(m => `<button class="fx" data-again="${esc(m.id)}"><span class="fx-n">${esc(titleOf(m))}</span>
-        <span class="fx-m"><span><b class="num">${fmtNum(m.kcal)}</b> קק״ל</span><span><b class="num">${fmtNum(m.protein)}</b> ג׳ חלבון</span></span><span class="fx-plus" aria-hidden="true">+</span></button>`).join('')}</div>` : '';
-    box.querySelectorAll('[data-again]').forEach(b => b.onclick = () => {
-      const m = store.meals.find(x => x.id === b.dataset.again); if (!m) return;
-      b.classList.add('added');
-      const copy = {}; for (const k of ['source', 'kcal', 'kcal_low', 'kcal_high', 'protein', 'carbs', 'fat', 'fiber', 'veg_g', 'confidence', 'items', 'hidden_fat', 'note', 'fixed_meal_id']) if (m[k] != null) copy[k] = m[k];
-      if (!copy.note) copy.note = titleOf(m);
-      add(copy, `נוסף שוב: ${titleOf(m)}`);
-    });
-  };
-  drawRecent();
   s.el.querySelector('[data-paste]').onclick = tryClipboard;
+  s.el.querySelectorAll('[data-paste-now]').forEach(b => b.onclick = async () => {
+    try { const t = await navigator.clipboard.readText(); if (parse(t)) { fromCode(t); return; } if (t) { toast('בלוח יש משהו אחר. חוזרים לתחנה ולוחצים "העתק לג׳רני"', true); return; } } catch {}
+    const f = b.closest('.paste2').querySelector('textarea'); f.focus(); toast('נגיעה ארוכה בשדה ואז "הדבק"');
+  });
   s.el.querySelector('[data-manage]')?.addEventListener('click', () => { s.close(); setTimeout(() => manageFixed(), 300); });
   // Paste anywhere it lands: as soon as a valid result is in the field, it is added.
   s.el.querySelectorAll('[data-code],[data-code-ret]').forEach(t => {
     const go = () => setTimeout(() => { if (parse(t.value)) fromCode(t.value); else if (t.value.trim().length > 20) toast('זה לא נראה כמו תוצאה מהתחנה. חוזרים לתחנה ולוחצים "העתק לג׳רני"', true); }, 30);
     t.addEventListener('paste', go); t.addEventListener('input', go);
-    t.addEventListener('focus', () => t.closest('.paste-zone')?.classList.add('active'));
-    t.addEventListener('blur', () => { if (!t.value) t.closest('.paste-zone')?.classList.remove('active'); });
+
   });
   s.el.querySelector('[data-cancel]')?.addEventListener('click', () => { setPending(null); s.el.querySelector('.return-box').remove(); s.el.querySelector('.meal-paths').classList.remove('hidden'); });
-  s.el.querySelector('[data-parse]').onclick = () => fromCode(s.el.querySelector('[data-code]').value);
   s.el.querySelector('[data-fx-search]')?.addEventListener('input', (e) => {
     const q = e.target.value.trim().toLowerCase();
     s.el.querySelectorAll('.fx').forEach(b => { b.hidden = q && !b.dataset.fxName.includes(q); });
