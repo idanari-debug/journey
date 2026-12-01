@@ -1,6 +1,6 @@
 // Journey — "היום": opens in the world, supplies fill themselves, one "next thing" at a time.
 import { store, patchLog, logFor, mealsFor, addNote, addWorkout } from './data.js';
-import { journeyIndex, daySupplies, goals, targets, sleepHours, lastMeasureDate, REGIONS, isCompleteDay } from './engine.js';
+import { journeyIndex, daySupplies, weighWeek, goals, targets, sleepHours, lastMeasureDate, REGIONS, isCompleteDay } from './engine.js';
 import { esc, iso, shiftDay, daysBetween, fmtDay, fmtNum, hourNow, sheet, toast, reduced } from './ui.js';
 import { openMeals, mealsHtml, slotOf } from './meals.js';
 import { openMeasure } from './measure.js';
@@ -141,7 +141,6 @@ function tile(key, { title, value, status, state, p = null, wide = false }) {
 function boardHtml(d, S) {
   const t = targets(), l = S.log || {}, isToday = d === iso(), h = hourNow();
   const dow = new Date(d + 'T12:00:00').getDay();
-  const { weighDays } = goals();
   const lastM = lastMeasureDate();
   const tiles = [];
   if (isToday && (!lastM || daysBetween(lastM, d) >= 7) && (dow === 0 || (lastM && daysBetween(lastM, d) >= 8)))
@@ -172,11 +171,16 @@ function boardHtml(d, S) {
   tiles.push({ k: 'creatine', o: l.creatine === true
     ? { title: 'קריאטין', value: 'לקחתי', status: '5 גרם', state: 'done' }
     : { title: 'קריאטין', value: 'עוד לא', status: 'לחיצה אחת לסימון', state: 'todo' } });
-  if (l.weight_kg != null || weighDays.includes(dow))
-    tiles.push({ k: 'weight', o: l.weight_kg != null
-      ? { title: 'שקילה', value: `<span class="num">${fmtNum(l.weight_kg, 1)}</span> ק״ג`, status: 'נרשם', state: 'done' }
-      : { title: 'שקילה', value: 'יום שקילה', status: 'בבוקר, לפני אוכל', state: isToday && h < 12 ? 'todo' : 'auto' } });
-  const tasks = tiles.filter(x => ['sleep', 'water', 'train', 'creatine', 'weight', 'measure'].includes(x.k));
+  // Weighing: always one tap away today; counts as an open task only when it is needed to reach the week's commitment.
+  const WW = weighWeek(d);
+  const wkLine = `השבוע <span class="num">${WW.done}</span>/<span class="num">${WW.per}</span>`;
+  if (l.weight_kg != null)
+    tiles.push({ k: 'weight', o: { title: 'שקילה', value: `<span class="num">${fmtNum(l.weight_kg, 1)}</span> ק״ג`, status: `נרשם · ${wkLine}`, state: 'done' } });
+  else if (isToday)
+    tiles.push({ k: 'weight', o: WW.due
+      ? { title: 'שקילה', value: 'תיעוד שקילה', status: `${wkLine} · היום צריך כדי להגיע ל־<span class="num">${WW.per}</span>`, state: 'todo' }
+      : { title: 'שקילה', value: 'תיעוד שקילה', status: WW.missing ? `${wkLine} · בבוקר, לפני אוכל` : `${wkLine} · ההתחייבות נסגרה`, state: 'auto', optional: true } });
+  const tasks = tiles.filter(x => ['sleep', 'water', 'train', 'creatine', 'weight', 'measure'].includes(x.k) && !x.o.optional);
   const done = tasks.filter(x => x.o.state === 'done').length;
   return `<section class="card board">
     <div class="card-h"><h2>${isToday ? 'היום שלך' : 'היום הזה'}</h2><span class="board-count"><span class="num">${done}/${tasks.length}</span> סגור</span></div>

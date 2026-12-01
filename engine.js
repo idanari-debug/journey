@@ -304,6 +304,16 @@ const r1 = (n) => Math.round(n * 10) / 10;
 // Credit rises from 0 at the floor to full at the goal, so a real shortfall costs real points.
 const ramp = (v, floor, goal) => clamp((v - floor) / (goal - floor));
 
+// Weighing: no fixed days, a commitment of N weigh-ins per Sunday–Saturday week (default 4, his choice).
+// "due" = today is needed to still reach N (missing >= days left including today). Never nags otherwise.
+export function weighWeek(day = iso()) {
+  const per = Number(store.settings?.goals?.weigh_per_week) || 4;
+  const start = weekStart(day), dow = new Date(day + 'T12:00:00').getDay();
+  let done = 0; for (let i = 0; i < 7; i++) { const d = shiftDay(start, i); if (logFor(d)?.weight_kg != null) done++; }
+  const today = logFor(day)?.weight_kg != null, missing = Math.max(0, per - done), left = 7 - dow;
+  return { per, done, today, missing, left, due: !today && missing > 0 && missing >= left };
+}
+
 // Rest days earn the training credit only up to REST_PER_WEEK per Sunday–Saturday week (in date order).
 // A rest day on which he trained anyway counts as a training day, not as rest.
 export const REST_PER_WEEK = 2;
