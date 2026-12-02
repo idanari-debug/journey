@@ -3,19 +3,14 @@ import { addMeasurement } from './data.js';
 import { weekly, journeyIndex, weightTrend } from './engine.js';
 import { esc, iso, shiftDay, fmtNum, sheet, toast } from './ui.js';
 import { showObservation } from './observe.js';
-
-const torso = (y, label, neck) => `<svg viewBox="0 0 200 220" class="torso" aria-hidden="true">
-  <path d="M80 18 Q100 4 120 18 L122 44 Q160 50 170 70 L160 120 Q150 150 146 210 L54 210 Q50 150 40 120 L30 70 Q40 50 78 44 Z" class="t-body"/>
-  <circle cx="100" cy="128" r="2.5" class="t-navel"/>
-  ${neck ? `<ellipse cx="100" cy="${y}" rx="22" ry="6" class="t-line"/>` : `<ellipse cx="100" cy="${y}" rx="${y > 140 ? 52 : 50}" ry="10" class="t-line"/>`}
-  <text x="100" y="${y - 14}" text-anchor="middle" class="t-lbl">${label}</text></svg>`;
+import { measureFig } from './measure-fig.js';
 
 const STEPS = [
-  { key: 'waist_cm', title: 'מותניים · קו הטבור', svg: torso(128, 'בדיוק בקו הטבור'), min: 50, max: 160,
+  { key: 'waist_cm', title: 'מותניים · קו הטבור', svg: measureFig('waist'), min: 50, max: 160,
     how: ['עומדים זקוף, בטן רפויה. לא שואבים ולא מנפחים.', 'המטר עובר בדיוק על הטבור, ישר ומקביל לרצפה מכל הצדדים (לבדוק במראה מהצד).', 'צמוד לעור בלי ללחוץ. קוראים בסוף נשיפה רגילה.', 'זו גם הנקודה שממנה מחושב אחוז השומן.'] },
-  { key: 'lower_belly_cm', title: 'בטן תחתונה', svg: torso(142, 'אצבע אחת מתחת לטבור'), min: 50, max: 170,
+  { key: 'lower_belly_cm', title: 'בטן תחתונה', svg: measureFig('belly'), min: 50, max: 170,
     how: ['מניחים אצבע אחת לרוחב מתחת לטבור, והמטר עובר בדיוק מתחתיה.', 'אותה נקודה בכל שבוע: אצבע אחת, לא יותר.', 'ישר ומקביל לרצפה, בסוף נשיפה רגילה.'] },
-  { key: 'neck_cm', title: 'צוואר', svg: torso(40, 'מתחת לגרוגרת', true), min: 25, max: 60, optional: true,
+  { key: 'neck_cm', title: 'צוואר', svg: measureFig('neck'), min: 25, max: 60, optional: true,
     how: ['המטר מתחת לגרוגרת (בליטת הגרון).', 'נוטה מעט למטה לכיוון הקדמי, מבט ישר קדימה, כתפיים רפויות.', 'משמש רק להערכת אחוז שומן, כאימות. לא חובה.'] }
 ];
 
