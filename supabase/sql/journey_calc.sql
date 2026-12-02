@@ -17,7 +17,11 @@
 -- 5. Brake: without a health guard, the weekly change of the target mid is limited to +-150 kcal
 --    (w >= 0.5), +-75 (w >= 0.25), or 0 (less data). Guards replace the brake with a fixed, bounded step:
 --    fast loss (> 1%/week) +200, two low-energy weeks +150, a waist plateau one maintenance week (max +300).
--- 6. Protein: 1.8-2.2 g per kg of trend weight, rounded to 5, minimum 140.
+-- 6. Protein, scaled to LEAN MASS (decided 03.12): 2.3-2.7 g per kg of fat-free mass, rounded to 5, minimum 140.
+--    Fat-free mass = trend weight x (1 - Navy body fat from the latest date with both navel waist and neck,
+--    since goals.start.date). Protein needs per kg of body weight RISE as body fat falls, so scaling to body weight
+--    would lower protein exactly when it matters most; lean mass keeps it steady. Without a usable neck/waist pair
+--    it falls back to 1.8-2.2 g per kg of trend weight. Low-protein guard: 2.0 g per kg of lean mass (1.6 per kg of weight in the fallback).
 create or replace function public.journey_calc(p_user uuid default auth.uid(), p_day date default (now() at time zone 'Asia/Jerusalem')::date)
 returns jsonb language plpgsql stable set search_path = public as $$
 declare
@@ -35,6 +39,7 @@ declare
   v_weekly_kg numeric; v_weekly_pct numeric;
   v_low_p int; v_cd7 int; v_tr7 int; v_energy int[]; v_waists numeric[];
   height numeric; p_lo int; p_hi int; k_lo int; k_hi int; label text;
+  v_wt numeric; v_nw numeric; v_nn numeric; v_bf numeric; v_ffm numeric; v_pmin numeric;
 begin
   if p_user is null then return jsonb_build_object('error', 'no user'); end if;
   select coalesce(height_cm, 175), targets into height, v_targets from settings where user_id = p_user;
@@ -143,7 +148,18 @@ begin
     v_guards := v_guards || jsonb_build_object('key', 'low_energy', 'text', 'אנרגיה נמוכה שבועיים ברציפות. שבוע קל יותר ותוספת של 150 קלוריות.');
     raw_mid := greatest(raw_mid, coalesce(cur_mid + 150, raw_mid)); if cur_mid is not null then raw_mid := least(raw_mid, cur_mid + 150); end if; v_override := true;
   end if;
-  -- protein: complete days of the last 7 under 1.6 g/kg
+  -- lean mass for protein (Navy body fat from the latest waist+neck pair since the start date)
+  v_wt := coalesce(t_now, (select (s.goals->'start'->>'weight')::numeric from settings s where s.user_id = p_user), 75);
+  select avg(waist_cm), avg(neck_cm) into v_nw, v_nn from measurements
+   where user_id = p_user and waist_cm is not null and neck_cm is not null
+     and measured_on = (select max(measured_on) from measurements where user_id = p_user and waist_cm is not null and neck_cm is not null
+                          and measured_on >= coalesce((select (s.goals->'start'->>'date')::date from settings s where s.user_id = p_user), date '1900-01-01'));
+  if v_nw is not null and v_nw - v_nn > 0 and height > 0 then
+    v_bf := 495 / (1.0324 - 0.19077 * log(v_nw - v_nn) + 0.15456 * log(height)) - 450;
+    if v_bf between 4 and 45 then v_ffm := v_wt * (1 - v_bf / 100); else v_bf := null; end if;
+  end if;
+  v_pmin := case when v_ffm is not null then 2.0 * v_ffm else 1.6 * v_wt end;
+  -- protein: complete days of the last 7 under the low-protein line (2.0 g per kg of lean mass)
   with m7 as (
     select (eaten_at at time zone 'Asia/Jerusalem')::date d, count(*) n, sum(protein) prot from meals
     where user_id = p_user and (eaten_at at time zone 'Asia/Jerusalem')::date between p_day - 7 and v_end group by 1
@@ -151,9 +167,9 @@ begin
     select m7.* from m7 left join daily_logs l on l.user_id = p_user and l.day = m7.d
     where (l.day_complete is true and m7.n > 0) or (l.day_complete is null and m7.n >= 3)
   )
-  select count(*), count(*) filter (where prot < 1.6 * coalesce(t_now, (select (s.goals->'start'->>'weight')::numeric from settings s where s.user_id = p_user), 75)) into v_cd7, v_low_p from c7;
+  select count(*), count(*) filter (where prot < v_pmin) into v_cd7, v_low_p from c7;
   if v_cd7 >= 4 and v_low_p * 2 > v_cd7 then
-    v_guards := v_guards || jsonb_build_object('key', 'protein_low', 'text', format('החלבון היה מתחת ל־%s גרם (1.6 לכל קילו) ברוב הימים השלמים השבוע.', round(1.6 * coalesce(t_now, (select (s.goals->'start'->>'weight')::numeric from settings s where s.user_id = p_user), 75))));
+    v_guards := v_guards || jsonb_build_object('key', 'protein_low', 'text', format('החלבון היה מתחת ל־%s גרם ברוב הימים השלמים השבוע. זה הקו התחתון לשמירה על השריר בזמן גירעון.', round(v_pmin)));
   end if;
   -- plateau: waist moved < 0.5 cm over the last 4 measurement weeks while habits were on target
   select array_agg(waist order by d) into v_waists from (select measured_on d, avg(waist_cm) waist from measurements where user_id = p_user and waist_cm is not null group by 1 order by 1 desc limit 4) q;
@@ -172,8 +188,13 @@ begin
   else mid := greatest(cur_mid - step, least(cur_mid + step, raw_mid)); end if;
   mid := greatest(mid, 2000);
   k_lo := (round((mid - 100) / 50) * 50)::int; k_hi := k_lo + 200;
-  p_lo := greatest(140, (round(1.8 * coalesce(t_now, (select (s.goals->'start'->>'weight')::numeric from settings s where s.user_id = p_user), 75) / 5) * 5)::int);
-  p_hi := greatest(p_lo + 20, (round(2.2 * coalesce(t_now, (select (s.goals->'start'->>'weight')::numeric from settings s where s.user_id = p_user), 75) / 5) * 5)::int);
+  if v_ffm is not null then
+    p_lo := greatest(140, (round(2.3 * v_ffm / 5) * 5)::int);
+    p_hi := greatest(p_lo + 20, (round(2.7 * v_ffm / 5) * 5)::int);
+  else
+    p_lo := greatest(140, (round(1.8 * v_wt / 5) * 5)::int);
+    p_hi := greatest(p_lo + 20, (round(2.2 * v_wt / 5) * 5)::int);
+  end if;
 
   return jsonb_build_object(
     'as_of', p_day, 'window', jsonb_build_object('from', v_start, 'to', v_end),
@@ -185,6 +206,8 @@ begin
     'current', case when cur_mid is null then null else jsonb_build_object('kcal_lo', (v_targets->>'kcal_lo')::int, 'kcal_hi', (v_targets->>'kcal_hi')::int) end,
     'raw_target_mid', round(raw_mid), 'brake_step', step, 'braked', (cur_mid is not null and not v_override and round(mid) <> round(greatest(raw_mid, 2000))),
     'suggested', jsonb_build_object('kcal_lo', k_lo, 'kcal_hi', k_hi, 'protein_lo', p_lo, 'protein_hi', p_hi),
+    'protein_basis', jsonb_build_object('basis', case when v_ffm is not null then 'lean_mass' else 'body_weight' end,
+      'body_fat_pct', round(v_bf, 1), 'lean_mass_kg', round(v_ffm, 1), 'weight_kg', round(v_wt, 1), 'low_line_g', round(v_pmin)),
     'change_kcal', case when cur_mid is null then null else round(mid - cur_mid) end,
     'guards', v_guards,
     -- Habit scores of the 7 days that ended yesterday (journey_day_scores.sql), so the coach reads them, never computes them.
