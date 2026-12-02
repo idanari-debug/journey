@@ -273,14 +273,27 @@ function openSupply(key) {
   }
 }
 
+// number ranges and "30+" keep their order inside Hebrew text (otherwise 2,100–2,300 shows reversed)
+const bidi = (t) => esc(t).replace(/(\d[\d,.]*\s*[–-]\s*\d[\d,.]*|\d+\+)/g, '<bdi dir="ltr">$1</bdi>');
+
 function midHtml(b) {
   const c = b.content || {};
-  const tips = Array.isArray(c.tips) ? c.tips : [];
+  const list = (a) => Array.isArray(a) && a.length ? `<ul>${a.map(x => `<li>${bidi(x)}</li>`).join('')}</ul>` : '';
+  const STATE = { ok: 'ביעד', watch: 'לשים לב', off: 'סוטה' };
+  const status = Array.isArray(c.status) ? c.status.filter(x => x && x.area) : [];
+  const grid = status.length ? `<ul class="mid-status">${status.map(x => {
+    const st = STATE[x.state] ? x.state : 'watch';
+    return `<li class="${st}"><span class="ms-a"><i aria-hidden="true"></i>${esc(x.area)}<span class="sr">${STATE[st]}</span></span>
+      <b>${bidi(x.now || '')}</b>${x.target ? `<small>יעד ${bidi(x.target)}</small>` : ''}${x.note ? `<em>${bidi(x.note)}</em>` : ''}</li>`;
+  }).join('')}</ul>` : '';
   return `<div class="brief-body">
     ${c.alert ? `<div class="alert">${esc(c.alert)}</div>` : ''}
-    ${c.summary ? `<p>${esc(c.summary)}</p>` : ''}
-    ${c.focus ? `<div class="mid-focus"><h4>התיקון לשאר השבוע</h4><p>${esc(c.focus)}</p></div>` : ''}
-    ${tips.length ? `<ul>${tips.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+    ${c.summary ? `<p>${bidi(c.summary)}</p>` : ''}
+    ${grid}
+    ${c.focus ? `<div class="mid-focus"><h4>${status.length ? 'העדיפות לשאר השבוע' : 'התיקון לשאר השבוע'}</h4><p>${bidi(c.focus)}</p></div>` : ''}
+    ${Array.isArray(c.plan) && c.plan.length ? `<h4>התוכנית לימים שנשארו</h4>${list(c.plan)}` : ''}
+    ${Array.isArray(c.insights) && c.insights.length ? `<h4>מה הנתונים מראים</h4>${list(c.insights)}` : ''}
+    ${Array.isArray(c.tips) && c.tips.length ? `${status.length ? '<h4>טיפים</h4>' : ''}${list(c.tips)}` : ''}
     <p class="muted small brief-meta">${esc(new Date(b.created_at).toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'numeric' }))}</p>
   </div>`;
 }
