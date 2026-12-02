@@ -219,6 +219,19 @@ h4{font-size:14px;font-weight:600;margin:12px 0 6px}
 .t-lbl{fill:var(--accent-2);font-size:13px;font-family:var(--font)}
 .energy button{font-size:18px;padding:12px}
 .energy-lbl{display:flex;justify-content:space-between;margin-top:4px}
+.measure{min-height:min(520px,68vh);display:flex;flex-direction:column}
+.measure .btn-row{margin-top:auto;padding-top:14px}
+.energy-pick{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:14px 0 4px}
+.energy-pick button{display:flex;flex-direction:column;align-items:center;gap:4px;min-height:72px;padding:10px 2px;border:1px solid var(--line,rgba(255,255,255,.08));border-radius:14px;background:var(--surface-2);color:var(--text,inherit);cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;transition:background .15s,border-color .15s,transform .1s}
+.energy-pick button b{font-size:22px;line-height:1}
+.energy-pick button small{font-size:11.5px;color:var(--muted)}
+.energy-pick button:active{transform:scale(.96)}
+.energy-pick button.on{background:var(--accent);border-color:var(--accent);color:#24252A}
+.energy-pick button.on small{color:#24252A}
+.measure .btn[disabled]{opacity:.45}
+.brief.mid{border-inline-start:3px solid var(--accent-2)}
+.brief.mid .mid-focus{background:var(--surface-2);border-radius:12px;padding:10px 12px;margin:8px 0}
+.brief.mid .mid-focus h4{margin:0 0 4px}
 .done-mark{display:flex;justify-content:center;margin:10px 0}
 .done-mark svg{width:64px;height:64px;fill:none;stroke:var(--ok);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
 .done-mark circle{stroke-dasharray:151;stroke-dashoffset:151;animation:draw .6s forwards}

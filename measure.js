@@ -11,8 +11,8 @@ const torso = (y, label, neck) => `<svg viewBox="0 0 200 220" class="torso" aria
   <text x="100" y="${y - 14}" text-anchor="middle" class="t-lbl">${label}</text></svg>`;
 
 const STEPS = [
-  { key: 'waist_cm', title: 'מותניים', svg: torso(128, 'בגובה הטבור'), min: 50, max: 160,
-    how: ['עומדים זקוף, בטן רפויה. לא שואבים ולא מנפחים.', 'המטר בגובה הטבור, ישר ומקביל לרצפה מכל הצדדים.', 'צמוד לעור בלי ללחוץ. קוראים בסוף נשיפה רגילה.'] },
+  { key: 'waist_cm', title: 'מותניים', svg: torso(106, 'הנקודה הצרה ביותר'), min: 50, max: 160,
+    how: ['עומדים זקוף, בטן רפויה. לא שואבים ולא מנפחים.', 'המטר בנקודה הצרה ביותר של הגו: מעל הטבור, בין הצלעות התחתונות לעצם האגן.', 'ישר ומקביל לרצפה, צמוד לעור בלי ללחוץ. קוראים בסוף נשיפה רגילה.', 'זו הנקודה שממנה נמדדו כל המדידות הקודמות. לא בגובה הטבור.'] },
   { key: 'lower_belly_cm', title: 'בטן תחתונה', svg: torso(158, 'הנקודה הרחבה מתחת לטבור'), min: 50, max: 170,
     how: ['מורידים את המטר מתחת לטבור, עד הנקודה הרחבה ביותר של הבטן התחתונה (בערך 5 עד 8 ס״מ מתחת).', 'אותה נקודה כל שבוע. טריק: לזכור כמה אצבעות מתחת לטבור.', 'ישר ומקביל לרצפה, בסוף נשיפה רגילה.'] },
   { key: 'neck_cm', title: 'צוואר', svg: torso(40, 'מתחת לגרוגרת', true), min: 25, max: 60, optional: true,
@@ -50,14 +50,21 @@ export function openMeasure() {
     };
     box.querySelector('[data-skip]')?.addEventListener('click', next);
   };
-  const next = () => { i++; if (i < STEPS.length) step(); else energyStep(); };
+  const next = () => { document.activeElement?.blur?.(); i++; if (i < STEPS.length) step(); else setTimeout(energyStep, 120); };
 
+  const ENERGY = [[1, 'מרוקן'], [2, 'עייף'], [3, 'בסדר'], [4, 'טוב'], [5, 'מצוין']];
   const energyStep = () => {
     box.innerHTML = `<div class="m-progress">${STEPS.map(() => '<i class="done"></i>').join('')}<i class="on"></i></div>
       <h2>איך האנרגיה השבוע?</h2><p class="muted small">באימונים ובמשך היום. זה אחד משומרי הבריאות של התהליך.</p>
-      <div class="seg energy">${[1, 2, 3, 4, 5].map(v => `<button data-e="${v}" class="num">${v}</button>`).join('')}</div>
-      <div class="energy-lbl muted small"><span>מרוקן</span><span>מצוין</span></div>`;
-    box.querySelectorAll('[data-e]').forEach(b => b.onclick = () => { energy = Number(b.dataset.e); review(); });
+      <div class="energy-pick" role="radiogroup" aria-label="רמת אנרגיה">${ENERGY.map(([v, l]) => `<button type="button" role="radio" aria-checked="${energy === v}" data-e="${v}" class="${energy === v ? 'on' : ''}"><b class="num">${v}</b><small>${l}</small></button>`).join('')}</div>
+      <div class="btn-row"><button class="btn" data-fin ${energy ? '' : 'disabled'}>סיום ושמירה</button></div>`;
+    const fin = box.querySelector('[data-fin]');
+    box.querySelectorAll('[data-e]').forEach(b => b.onclick = () => {
+      energy = Number(b.dataset.e);
+      box.querySelectorAll('[data-e]').forEach(x => { const on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-checked', on); });
+      fin.disabled = false;
+    });
+    fin.onclick = () => { if (energy) review(); };
   };
 
   const review = () => {
@@ -81,7 +88,12 @@ export function openMeasure() {
     save(null);
   };
 
+  let saving = false;
   const save = async (repeat) => {
+    if (saving) return;
+    saving = true;
+    box.querySelectorAll('button').forEach(b => { b.disabled = true; });
+    const fin = box.querySelector('[data-fin], [data-ok]'); if (fin) fin.textContent = 'שומר…';
     try {
       const d = iso();
       const before = journeyIndex();
@@ -91,7 +103,12 @@ export function openMeasure() {
       const now = weekly().slice(-1)[0];
       s.close();
       setTimeout(() => showObservation({ before, after, prev, now, weightNow: weightTrend(), weightWeekAgo: weightTrend(shiftDay(d, -7)), weekNo: weekly().length }), 260);
-    } catch (e) { toast('לא נשמר, בדוק רשת', true); }
+    } catch (e) {
+      saving = false;
+      box.querySelectorAll('button').forEach(b => { b.disabled = false; });
+      if (fin) fin.textContent = 'נסה שוב';
+      toast('המדידה לא נשמרה. נסה שוב', true);
+    }
   };
   intro();
 }
