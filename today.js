@@ -17,8 +17,16 @@ export function renderToday(view, { go }) {
   const J = journeyIndex();
   const S = daySupplies(day);
   const region = J.region;
-  const brief = store.briefings[0];
+  const brief = store.briefings.find(b => b.kind === 'weekly') || null;
+  // The mid-week check belongs to the same week as the weekly briefing (or a newer one) and shows above it until the next Sunday.
+  const mid = store.briefings.find(b => b.kind === 'midweek' && (!brief || b.week_start >= brief.week_start)) || null;
   const meals = mealsFor(day);
+  // Fresh (first 3 days) it sits high on the screen; after that it moves down next to the weekly briefing.
+  const midFresh = mid && day === today && (Date.now() - new Date(mid.created_at).getTime()) < 72 * 3600e3;
+  const midCard = mid ? `<section class="card brief mid">
+      <div class="card-h"><h2>בדיקת אמצע השבוע</h2><span class="muted small">מהמאמן</span></div>
+      ${midHtml(mid)}
+    </section>` : '';
 
   view.innerHTML = `
     <header class="top">
@@ -52,6 +60,8 @@ export function renderToday(view, { go }) {
       <button class="qa" data-qa="note"><span class="qa-ic"><svg viewBox="0 0 24 24"><path d="M5 5h14v10H9l-4 4z"/></svg></span>הערה למאמן</button>
     </div>
 
+    ${mid && midFresh ? midCard : ''}
+
     ${boardHtml(day, S)}
 
     <section class="card">
@@ -59,6 +69,8 @@ export function renderToday(view, { go }) {
       ${mealsHtml(day, meals)}
       <p class="muted small target-line">יעד: <span class="num">${targets().kcal_lo}–${targets().kcal_hi}</span> קק״ל · <span class="num">${targets().protein_lo}</span>+ ג׳ חלבון</p>
     </section>
+
+    ${mid && !midFresh ? midCard : ''}
 
     <section class="card brief">
       <div class="card-h"><h2>תדריך השבוע</h2><button class="chip-btn" data-note>הערה למאמן</button></div>
@@ -259,6 +271,18 @@ function openSupply(key) {
       <p class="muted small">יום חניה הוא מנוחה מתוכננת, והוא נספר כחלק מהתוכנית.</p>`);
     s.el.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { const t = b.dataset.t; if (t === 'yes') { s.close(); setTimeout(() => openTraining(day), 280); return; } patchLog(day, t === 'yes' ? { trained: true, rest_day: false } : t === 'rest' ? { rest_day: true, trained: false } : { trained: false, rest_day: false }); s.close(); });
   }
+}
+
+function midHtml(b) {
+  const c = b.content || {};
+  const tips = Array.isArray(c.tips) ? c.tips : [];
+  return `<div class="brief-body">
+    ${c.alert ? `<div class="alert">${esc(c.alert)}</div>` : ''}
+    ${c.summary ? `<p>${esc(c.summary)}</p>` : ''}
+    ${c.focus ? `<div class="mid-focus"><h4>התיקון לשאר השבוע</h4><p>${esc(c.focus)}</p></div>` : ''}
+    ${tips.length ? `<ul>${tips.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+    <p class="muted small brief-meta">${esc(new Date(b.created_at).toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'numeric' }))}</p>
+  </div>`;
 }
 
 function briefHtml(b) {

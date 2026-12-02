@@ -23,7 +23,7 @@ export async function loadAll(userId) {
     sb.from('fixed_meals').select('*').eq('active', true).order('name'),
     sb.from('workouts').select('*').gte('day', since).order('day'),
     sb.from('coach_notes').select('*').order('created_at', { ascending: false }).limit(30),
-    sb.from('briefings').select('*').order('week_start', { ascending: false }).limit(8),
+    sb.from('briefings').select('*').order('week_start', { ascending: false }).order('created_at', { ascending: false }).limit(8),
     sb.from('progress_photos').select('*').order('taken_on', { ascending: false })
   ]);
   const err = [st, lg, ms, ml, fx, wk, nt, br, ph].find(r => r.error);
