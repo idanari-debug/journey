@@ -123,6 +123,27 @@ export function journeyIndex() {
   return { index, station, regionIdx, region: REGIONS[regionIdx], comps, capped, nextStationAt, measuredWeeks: wk.length };
 }
 
+// Body status: the real numbers (not progress), each against its start and goal. Display only.
+export function bodyStatus() {
+  const { start, goal } = goals();
+  const wk = weekly().filter(w => w.date >= start.date);
+  const last = (k) => { for (let i = wk.length - 1; i >= 0; i--) if (wk[i][k] != null) return wk[i]; return null; };
+  const lw = last('waist'), lb = last('belly'), ln = last('neck');
+  const firstNeck = wk.find(w => w.neck != null && w.waist != null);
+  const h = height();
+  const bfNow = lw && ln ? navyBF(lw.waist, ln.neck) : null;
+  const bfStart = firstNeck ? navyBF(firstNeck.waist, firstNeck.neck) : null;
+  const wt = weightTrend();
+  const r1 = (v) => v == null ? null : Math.round(v * 10) / 10;
+  const rows = [];
+  rows.push({ key: 'bf', label: 'אחוז שומן משוער', unit: '%', now: r1(bfNow), from: r1(bfStart), goal: goal.bf, note: 'הערכה לפי טבור וצוואר, ±3%' });
+  rows.push({ key: 'waist', label: 'מותניים (טבור)', unit: 'ס״מ', now: lw ? r1(lw.waist) : null, from: start.waist, goal: goal.waist });
+  rows.push({ key: 'belly', label: 'בטן תחתונה', unit: 'ס״מ', now: lb ? r1(lb.belly) : null, from: start.belly, goal: goal.belly });
+  rows.push({ key: 'weight', label: 'משקל (מגמה)', unit: 'ק״ג', now: r1(wt), from: r1(weightTrend(start.date) ?? start.weight), goal: (goal.weight_lo + goal.weight_hi) / 2, edge: goal.weight_hi, goalText: `${goal.weight_lo}–${goal.weight_hi}` });
+  rows.push({ key: 'whtr', label: 'מותניים לגובה', unit: '', now: lw ? Math.round(lw.waist / h * 100) / 100 : null, from: Math.round(start.waist / h * 100) / 100, goal: Math.round(goal.waist / h * 100) / 100, digits: 2 });
+  return { rows, date: lw?.date || null };
+}
+
 // Daily supplies: what is known about a day, mostly derived.
 export function daySupplies(day = iso()) {
   const l = logFor(day) || {};
