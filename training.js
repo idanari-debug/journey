@@ -1,7 +1,7 @@
 // Journey — training log in your own words. Write what you did; the coach reads it and draws the conclusions
 // (volume, intensity, strength trend, burn). Walks and runs from Nike / Apple Health are recorded on their own.
-import { store, addWorkout, patchLog } from './data.js';
-import { esc, sheet, toast, fmtNum } from './ui.js';
+import { store, addWorkout, patchLog, moveWorkout } from './data.js';
+import { esc, sheet, toast, fmtNum, iso, shiftDay } from './ui.js';
 
 const KINDS = [['strength', 'כוח'], ['walk', 'הליכה'], ['run', 'ריצה'], ['treadmill', 'הליכון'], ['other', 'אחר']];
 const HINT = {
@@ -14,12 +14,23 @@ const HINT = {
 const FEEL = ['קל מאוד', 'קל', 'בינוני', 'קשה', 'קשה מאוד'];
 export const liftNames = () => store.settings?.goals?.lifts || [];
 
+// His day ends at 05:00 (decided 04.12): a workout logged between midnight and 05:00 belongs to the day before.
+export const DAY_END_H = 5;
+const ddmm = (d) => d.slice(8, 10) + '.' + d.slice(5, 7);
+const KIND_HE = Object.fromEntries(KINDS);
+
 export function openTraining(day, { onDone, activity = null, brief = null } = {}) {
+  const night = day === iso() && new Date().getHours() < DAY_END_H;
+  if (night) day = shiftDay(day, -1);
+  const realToday = iso();
+  const dayWk = store.workouts.filter(w => w.day === day);
   const recs = brief?.content?.training || [];
   const auto = store.workouts.find(w => w.day === day && w.source === 'health');
   const walk = !auto && activity && activity.km != null && activity.km >= 2;
   const lastStrength = [...store.workouts].reverse().find(w => w.kind === 'strength' && w.note);
   const s = sheet(`<h2>הוספת אימון</h2>
+    ${night ? `<div class="night-day"><span>נרשם ליום <b data-dlabel>הקודם (${ddmm(day)})</b>, כי היום שלך נגמר ב-05:00</span><button class="link" data-flip>להעביר להיום</button></div>` : ''}
+    ${dayWk.length ? `<div class="wk-list">${dayWk.map(w => `<div class="wk-row"><span>${esc(KIND_HE[w.kind] || 'אימון')}${w.source === 'health' ? ' · אוטומטי' : ''}${w.distance_km ? ` · <span class="num">${fmtNum(w.distance_km, 1)}</span> ק״מ` : w.duration_min ? ` · <span class="num">${w.duration_min}</span> דק׳` : ''}</span><span class="wk-move"><button class="link" data-mv="${w.id}" data-to="${shiftDay(day, -1)}">ליום הקודם</button>${shiftDay(day, 1) <= realToday ? `<button class="link" data-mv="${w.id}" data-to="${shiftDay(day, 1)}">ליום הבא</button>` : ''}</span></div>`).join('')}</div>` : ''}
     ${auto ? `<div class="auto-done"><b>✓ ${auto.kind === 'run' ? 'ריצה' : 'הליכה'} נרשמה אוטומטית</b><small>${esc(auto.note || '')}</small></div>` : ''}
     ${walk ? `<button class="walk-quick" data-walk><b>הליכה מאפליקציית הבריאות</b><span><span class="num">${fmtNum(activity.km, 1)}</span> ק״מ${activity.min ? ` · <span class="num">${activity.min}</span> דק׳` : ''}${activity.kcal ? ` · <span class="num">${activity.kcal}</span> קק״ל פעילות` : ''}</span><small>לחיצה אחת לרישום</small></button>` : ''}
     <div class="chips" data-kind>${KINDS.map(([v, l], i) => `<button class="chip ${i === 0 ? 'on' : ''}" data-v="${v}">${l}</button>`).join('')}</div>
@@ -37,6 +48,15 @@ export function openTraining(day, { onDone, activity = null, brief = null } = {}
     <button class="link" data-rest>היום יום חניה (מנוחה מתוכננת)</button>`);
 
   let kind = 'strength', feel = null;
+  s.el.querySelector('[data-flip]')?.addEventListener('click', (e) => {
+    const toToday = day !== realToday; day = toToday ? realToday : shiftDay(realToday, -1);
+    s.el.querySelector('[data-dlabel]').textContent = toToday ? `של היום (${ddmm(day)})` : `הקודם (${ddmm(day)})`;
+    e.target.textContent = toToday ? 'להחזיר ליום הקודם' : 'להעביר להיום';
+  });
+  s.el.querySelectorAll('[data-mv]').forEach(b => b.onclick = async () => {
+    try { await moveWorkout(b.dataset.mv, b.dataset.to); s.close(); toast(`האימון הועבר ל-${ddmm(b.dataset.to)}`); onDone?.(); }
+    catch { toast('לא הועבר, בדוק רשת', true); }
+  });
   const ta = s.el.querySelector('[data-text]');
   s.el.querySelectorAll('[data-kind] .chip').forEach(b => b.onclick = () => {
     kind = b.dataset.v; s.el.querySelectorAll('[data-kind] .chip').forEach(x => x.classList.toggle('on', x === b));
