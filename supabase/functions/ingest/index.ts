@@ -12,6 +12,10 @@ async function sha256(t: string) {
   return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
 const todayIL = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem' }).format(new Date());
+const hourIL = () => Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jerusalem', hour: '2-digit', hour12: false }).format(new Date())) % 24;
+// His day ends at 05:00, not at midnight (decided 04.12): activity between 00:00 and 05:00 belongs to the day before.
+// The shortcuts count each day 05:00-05:00, so "today" sent before 05:00 is yesterday's tail; "ג'רני אתמול" carries it.
+const DAY_END_H = 5;
 const toTime = (v: unknown) => {
   if (typeof v !== 'string') return null;
   const m = v.match(/(\d{1,2}):(\d{2})/); if (!m) return null;
@@ -53,7 +57,12 @@ Deno.serve(async (req) => {
 
   let body: Record<string, unknown> = {};
   try { body = await req.json(); } catch { return json({ error: 'bad json' }, 400); }
-  const day = typeof body.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.day) ? body.day : todayIL();
+  const explicitDay = typeof body.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.day);
+  const day = explicitDay ? body.day as string : todayIL();
+  // Before 05:00 a send without a day is the new calendar day's first minutes, which are still last night:
+  // keep only sleep (if sent) and leave all activity to the "yesterday" send.
+  const nightTail = !explicitDay && hourIL() < DAY_END_H;
+  if (nightTail) for (const k of ['steps', 'active_kcal', 'distance_km', 'exercise_min', 'nike_km', 'nike_min', 'nike_kcal']) delete body[k];
   const row: Record<string, unknown> = { user_id: tok.user_id, day };
   const steps = num(body.steps); if (steps != null && steps >= 0 && steps <= 100000) row.steps = Math.round(steps);
   const kcal = num(body.active_kcal); if (kcal != null && kcal >= 0 && kcal <= 6000) row.active_kcal = Math.round(kcal);
@@ -79,6 +88,7 @@ Deno.serve(async (req) => {
   }
   // Without a watch Health has no exercise minutes; the Nike session is the honest figure.
   if (row.exercise_min == null && nikeMin != null) row.exercise_min = nikeMin;
+  if (nightTail && Object.keys(row).length <= 2) return json({ ok: true, day, skipped: 'before 05:00: activity belongs to yesterday' });
   if (Object.keys(row).length <= 2 && nikeKm == null) return json({ error: 'nothing to save' }, 400);
   const { error } = await sb.from('daily_logs').upsert(row, { onConflict: 'user_id,day' });
   if (error) return json({ error: error.message }, 500);
@@ -105,7 +115,9 @@ Deno.serve(async (req) => {
   let workout: string | null = null;
   if (fields) {
     const { data: existing } = await sb.from('workouts').select('id, source').eq('user_id', tok.user_id).eq('day', day).in('kind', ['walk', 'run', 'treadmill']);
-    const auto = (existing || []).find(w => w.source === 'health');
+    // A health workout he moved to another day keeps receiving this day's numbers where it now is, never a twin here.
+    const { data: moved } = await sb.from('workouts').select('id, source').eq('user_id', tok.user_id).eq('moved_from', day).eq('source', 'health').limit(1);
+    const auto = (moved && moved[0]) || (existing || []).find(w => w.source === 'health');
     const manual = (existing || []).find(w => w.source !== 'health');
     if (auto) { await sb.from('workouts').update(fields).eq('id', auto.id); workout = 'updated'; }
     else if (!manual) {

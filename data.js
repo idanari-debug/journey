@@ -124,6 +124,18 @@ export async function addWorkout(w) {
   if (error) throw error;
   store.workouts.push(data); emit(); return data;
 }
+// Move a workout to another day (e.g. a night walk that belongs to the day before). moved_from keeps the day it was
+// recorded on, so the iPhone sync updates it where it now is instead of creating it again there.
+export async function moveWorkout(id, toDay) {
+  const w = store.workouts.find(x => x.id === id); if (!w || w.day === toDay) return w;
+  const from = w.day;
+  const { data, error } = await sb.from('workouts').update({ day: toDay, moved_from: w.moved_from || from }).eq('id', id).eq('user_id', store.userId).select().single();
+  if (error) throw error;
+  Object.assign(w, data);
+  patchLog(toDay, { trained: true, rest_day: false });
+  if (!store.workouts.some(x => x.day === from)) patchLog(from, { trained: false });
+  emit(); loadCalc(); return w;
+}
 export async function addNote(n) {
   const { data, error } = await sb.from('coach_notes').insert({ ...n, user_id: store.userId }).select().single();
   if (error) throw error;
