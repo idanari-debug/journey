@@ -139,7 +139,7 @@ function tile(key, { title, value, status, state, p = null, wide = false }) {
     <span class="tile-t">${title}</span>
     <span class="tile-v">${value}</span>
     ${p != null ? `<span class="tile-bar"><i style="--w:${Math.round(Math.min(1, p) * 100)}%"></i></span>` : ''}
-    <span class="tile-s">${state === 'done' ? '<span class="ck">✓</span>' : state === 'todo' ? '<span class="dot"></span>' : ''}${status}</span>
+    <span class="tile-s">${state === 'done' ? '<span class="ck">✓</span>' : state === 'todo' ? '<span class="dot"></span>' : ''}<span class="tile-st">${status}</span></span>
   </button>`;
 }
 
@@ -159,7 +159,7 @@ function boardHtml(d, S) {
     state: steps != null ? (steps >= t.steps ? 'done' : 'auto') : 'auto', p: steps != null ? steps / t.steps : 0 } });
   tiles.push({ k: 'protein', o: { title: 'חלבון', value: `<span class="num">${fmtNum(S.protein.v || 0)}</span><small> / ${t.protein_lo} ג׳</small>`,
     status: S.meals ? (S.protein.v >= t.protein_lo ? 'ביעד' : `חסרים <span class="num">${fmtNum(t.protein_lo - (S.protein.v || 0))}</span> ג׳`) : 'מתמלא מהאוכל', state: S.protein.v >= t.protein_lo ? 'done' : 'auto', p: (S.protein.v || 0) / t.protein_lo } });
-  tiles.push({ k: 'kcal', o: { title: 'קלוריות', value: `<span class="num">${fmtNum(S.kcal.v || 0)}</span><small> / ${t.kcal_lo}–${t.kcal_hi}</small>`,
+  tiles.push({ k: 'kcal', o: { title: 'קלוריות', value: `<span class="num">${fmtNum(S.kcal.v || 0)}</span><small> / <span class="num">${t.kcal_lo}–${t.kcal_hi}</span></small>`,
     status: S.meals ? (S.kcal.v > t.kcal_hi ? 'מעל היעד' : `נשארו כ-<span class="num">${fmtNum(Math.max(0, t.kcal_hi - S.kcal.v))}</span>`) : 'מתמלא מהאוכל', state: 'auto', p: (S.kcal.v || 0) / t.kcal_hi } });
   const wk = store.workouts.filter(w => w.day === d);
   const KIND = { strength: 'כוח', walk: 'הליכה', run: 'ריצה', treadmill: 'הליכון', other: 'אימון' };
@@ -178,7 +178,7 @@ function boardHtml(d, S) {
     : { title: 'קריאטין', value: 'עוד לא', status: 'לחיצה אחת לסימון', state: 'todo' } });
   // Weighing: always one tap away today; counts as an open task only when it is needed to reach the week's commitment.
   const WW = weighWeek(d);
-  const wkLine = `השבוע <span class="num">${WW.done}</span>/<span class="num">${WW.per}</span>`;
+  const wkLine = `השבוע <span class="num">${WW.done}/${WW.per}</span>`;
   if (l.weight_kg != null)
     tiles.push({ k: 'weight', o: { title: 'שקילה', value: `<span class="num">${fmtNum(l.weight_kg, 1)}</span> ק״ג`, status: `נרשם · ${wkLine}`, state: 'done' } });
   else if (isToday)
