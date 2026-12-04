@@ -65,7 +65,11 @@ Deno.serve(async (req) => {
   if (!tok) return json({ error: 'unauthorized' }, 401);
 
   let body: Record<string, unknown> = {};
-  try { body = await req.json(); } catch { return json({ error: 'bad json' }, 400); }
+  const raw = await req.text();
+  // TEMP diagnostics (04.12): what the shortcut actually sends. No token here; remove after the 05:00 migration.
+  const peek = (v: unknown) => JSON.stringify(v).slice(0, 300);
+  try { body = JSON.parse(raw); } catch { console.log('ingest-diag bad json', raw.slice(0, 600)); return json({ error: 'bad json' }, 400); }
+  console.log('ingest-diag', Object.entries(body).map(([k, v]) => `${k}=${peek(v)}`).join(' | '));
   const explicitDay = typeof body.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.day);
   const day = explicitDay ? body.day as string : todayIL();
   // Before 05:00 a send without a day is the new calendar day's first minutes, which are still last night:
