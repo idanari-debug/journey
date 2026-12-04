@@ -43,7 +43,16 @@ const minutes = (v: unknown) => {
   const n = num(t); if (n == null) return null;
   return n >= 600 && n < 36000 ? n / 60 : n; // a shortcut that sums sample durations may send seconds
 };
-const km = (v: unknown) => { let k = num(v); if (k != null && k > 100 && k < 100000) k = k / 1000; return k != null && k >= 0 && k <= 100 ? Math.round(k * 100) / 100 : null; };
+const km1 = (v: unknown) => { let k = num(v); if (k != null && k > 100 && k < 100000) k = k / 1000; return k; };
+// "ג'רני אתמול" counts 05:00-05:00, which spans midnight: a search grouped by day then returns two values,
+// one per line. Each line is read on its own and the lines are summed (one line = exactly the old behaviour).
+const lines = (v: unknown) => v == null ? [] : String(v).split(/[\r\n]+/).map(x => x.trim()).filter(Boolean);
+const sumOf = (v: unknown, f: (x: unknown) => number | null) => {
+  const ls = lines(v); if (ls.length <= 1) return f(v);
+  const ns = ls.map(f).filter((n): n is number => n != null);
+  return ns.length ? ns.reduce((a, b) => a + b, 0) : null;
+};
+const km = (v: unknown) => { const k = sumOf(v, km1); return k != null && k >= 0 && k <= 100 ? Math.round(k * 100) / 100 : null; };
 
 const WALK_KM = 3, WALK_MIN = 25, NIKE_KM = 1;
 
@@ -64,10 +73,10 @@ Deno.serve(async (req) => {
   const nightTail = !explicitDay && hourIL() < DAY_END_H;
   if (nightTail) for (const k of ['steps', 'active_kcal', 'distance_km', 'exercise_min', 'nike_km', 'nike_min', 'nike_kcal']) delete body[k];
   const row: Record<string, unknown> = { user_id: tok.user_id, day };
-  const steps = num(body.steps); if (steps != null && steps >= 0 && steps <= 100000) row.steps = Math.round(steps);
-  const kcal = num(body.active_kcal); if (kcal != null && kcal >= 0 && kcal <= 6000) row.active_kcal = Math.round(kcal);
+  const steps = sumOf(body.steps, num); if (steps != null && steps >= 0 && steps <= 100000) row.steps = Math.round(steps);
+  const kcal = sumOf(body.active_kcal, num); if (kcal != null && kcal >= 0 && kcal <= 6000) row.active_kcal = Math.round(kcal);
   const dkm = km(body.distance_km); if (dkm != null) row.distance_km = dkm;
-  const ex = num(body.exercise_min); if (ex != null && ex >= 0 && ex <= 1000) row.exercise_min = Math.round(ex);
+  const ex = sumOf(body.exercise_min, num); if (ex != null && ex >= 0 && ex <= 1000) row.exercise_min = Math.round(ex);
   const ss = toTime(body.sleep_start), se = toTime(body.sleep_end);
   if (ss && se) {
     row.sleep_start = ss; row.sleep_end = se;
@@ -75,9 +84,9 @@ Deno.serve(async (req) => {
     let d = b - a; if (d <= 0) d += 1440; row.sleep_h = Math.round(d / 6) / 10;
   }
   const nikeKm = km(body.nike_km);
-  const nm = minutes(body.nike_min);
+  const nm = sumOf(body.nike_min, minutes);
   const nikeMin = nm != null && nm > 0 && nm < 600 ? Math.round(nm) : null;
-  const nk = num(body.nike_kcal); const nikeKcal = nk != null && nk > 0 && nk < 3000 ? Math.round(nk) : null;
+  const nk = sumOf(body.nike_kcal, num); const nikeKcal = nk != null && nk > 0 && nk < 3000 ? Math.round(nk) : null;
   // Nike Run Club writes its distance to Health while the iPhone counts the same walk: the shortcut's
   // "walking + running" sum then holds it twice. Remove Nike's share only when the day is clearly inflated
   // (over 1 m per step), and never below what the steps themselves walked (0.7 m per step). Steps are never touched.
