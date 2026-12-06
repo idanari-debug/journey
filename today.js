@@ -1,6 +1,6 @@
 // Journey — "היום": opens in the world, supplies fill themselves, one "next thing" at a time.
 import { store, patchLog, logFor, mealsFor, addNote, addWorkout } from './data.js';
-import { journeyIndex, daySupplies, weighWeek, goals, targets, sleepHours, lastMeasureDate, REGIONS, isCompleteDay } from './engine.js';
+import { journeyIndex, daySupplies, weighWeek, goals, targets, sleepHours, lastMeasureDate, REGIONS, isCompleteDay, weekStart } from './engine.js';
 import { esc, iso, shiftDay, daysBetween, fmtDay, fmtNum, hourNow, sheet, toast, reduced, savedOrder, bindOrderButton, ICON_ORDER } from './ui.js';
 import { openMeals, mealsHtml, slotOf } from './meals.js';
 import { openMeasure } from './measure.js';
@@ -21,12 +21,19 @@ export function renderToday(view, { go }) {
   // The mid-week check belongs to the same week as the weekly briefing (or a newer one) and shows above it until the next Sunday.
   const mid = store.briefings.find(b => b.kind === 'midweek' && (!brief || b.week_start >= brief.week_start)) || null;
   const meals = mealsFor(day);
-  // Fresh (first 3 days) it sits high on the screen; after that it moves down next to the weekly briefing.
-  const midFresh = mid && day === today && (Date.now() - new Date(mid.created_at).getTime()) < 72 * 3600e3;
-  const midCard = mid ? `<section class="card brief mid">
-      <div class="card-h"><h2>בדיקת אמצע השבוע</h2><span class="muted small">מהמאמן</span></div>
+  // A coach card is "new" only on the day it was written: then it glows at the top of the screen.
+  // From the next day it moves down, below the meals card.
+  const isNew = (b) => !!b && day === today && iso(new Date(b.created_at)) === today;
+  const NEW = '<span class="brief-tag">חדש מהמאמן</span>';
+  const midCard = mid ? `<section class="card brief mid ${isNew(mid) ? 'brief-new' : ''}">
+      <div class="card-h"><h2>בדיקת אמצע השבוע</h2>${isNew(mid) ? NEW : '<span class="muted small">מהמאמן</span>'}</div>
       ${midHtml(mid)}
     </section>` : '';
+  const briefCard = `<section class="card brief ${isNew(brief) ? 'brief-new' : ''}">
+      <div class="card-h"><h2>תדריך השבוע</h2>${isNew(brief) ? NEW : '<button class="chip-btn" data-note>הערה למאמן</button>'}</div>
+      ${brief ? briefHtml(brief) : `<p class="muted small">התדריך הראשון יגיע ביום ראשון בבוקר: יעדי קלוריות וחלבון, תוכנית אימונים, דגש אחד וטיפים. עד אז היעדים הם <span class="num">${targets().kcal_lo}–${targets().kcal_hi}</span> קק״ל ו-<span class="num">${targets().protein_lo}</span>+ ג׳ חלבון ביום.</p>`}
+    </section>`;
+  const top = (isNew(mid) ? midCard : '') + (isNew(brief) ? briefCard : '');
 
   view.innerHTML = `
     <header class="top">
@@ -50,6 +57,8 @@ export function renderToday(view, { go }) {
       <svg class="ss-go" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg>
     </button>
 
+    ${top}
+
     ${sumHtml(day, today)}
 
     ${eveningHtml(day)}
@@ -57,10 +66,9 @@ export function renderToday(view, { go }) {
     <div class="quick-actions">
       <button class="qa" data-qa="food"><span class="qa-ic"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></span>אוכל</button>
       <button class="qa" data-qa="train"><span class="qa-ic"><svg viewBox="0 0 24 24"><path d="M4 10v4M20 10v4M7 8v8M17 8v8M7 12h10"/></svg></span>אימון</button>
+      <button class="qa" data-qa="measure"><span class="qa-ic"><svg viewBox="0 0 24 24"><path d="M3 12h18M6 9v6M10 10v4M14 10v4M18 9v6"/></svg></span>מדידה</button>
       <button class="qa" data-qa="note"><span class="qa-ic"><svg viewBox="0 0 24 24"><path d="M5 5h14v10H9l-4 4z"/></svg></span>הערה למאמן</button>
     </div>
-
-    ${mid && midFresh ? midCard : ''}
 
     ${boardHtml(day, S)}
 
@@ -70,12 +78,9 @@ export function renderToday(view, { go }) {
       <p class="muted small target-line">יעד: <span class="num">${targets().kcal_lo}–${targets().kcal_hi}</span> קק״ל · <span class="num">${targets().protein_lo}</span>+ ג׳ חלבון</p>
     </section>
 
-    ${mid && !midFresh ? midCard : ''}
+    ${isNew(mid) ? '' : midCard}
 
-    <section class="card brief">
-      <div class="card-h"><h2>תדריך השבוע</h2><button class="chip-btn" data-note>הערה למאמן</button></div>
-      ${brief ? briefHtml(brief) : `<p class="muted small">התדריך הראשון יגיע ביום ראשון בבוקר: יעדי קלוריות וחלבון, תוכנית אימונים, דגש אחד וטיפים. עד אז היעדים הם <span class="num">${targets().kcal_lo}–${targets().kcal_hi}</span> קק״ל ו-<span class="num">${targets().protein_lo}</span>+ ג׳ חלבון ביום.</p>`}
-    </section>
+    ${isNew(brief) ? '' : briefCard}
 
     ${weekRowHtml(day)}`;
 
@@ -84,12 +89,13 @@ export function renderToday(view, { go }) {
   view.querySelector('[data-settings]').onclick = () => go('settings');
   view.querySelector('[data-hero]').onclick = () => go('journey');
   view.querySelectorAll('[data-add-slot]').forEach(b => b.onclick = () => openMeals(day, b.dataset.addSlot));
-  view.querySelector('[data-note]').onclick = openNote;
+  view.querySelectorAll('[data-note]').forEach(b => b.onclick = openNote);
   view.querySelectorAll('[data-tile]').forEach(t => t.onclick = () => tileAction(t.dataset.tile, t));
   bindOrderButton(view.querySelector('[data-order-tiles]'), view.querySelector('[data-tiles]'), 'today', () => renderToday(view, { go }));
   view.querySelector('[data-qa="food"]').onclick = () => openMeals(day);
   view.querySelector('[data-qa="train"]').onclick = () => openTrainingFor(day);
   view.querySelector('[data-qa="note"]').onclick = openNote;
+  view.querySelector('[data-qa="measure"]').onclick = () => openMeasure();
   bindEvening(view, day, { openMeals, openTrain: openTrainingFor, rerender: () => renderToday(view, { go }) });
   bindDaily(view, { openDay: (d) => { day = d; renderToday(view, { go }); window.scrollTo(0, 0); } });
   pushNudge(view);
@@ -145,10 +151,10 @@ function tile(key, { title, value, status, state, p = null, wide = false }) {
 
 function boardHtml(d, S) {
   const t = targets(), l = S.log || {}, isToday = d === iso(), h = hourNow();
-  const dow = new Date(d + 'T12:00:00').getDay();
   const lastM = lastMeasureDate();
   const tiles = [];
-  if (isToday && (!lastM || daysBetween(lastM, d) >= 7) && (dow === 0 || (lastM && daysBetween(lastM, d) >= 8)))
+  // Due on today's board whenever this week (Sunday to Saturday) has no measurement yet.
+  if (isToday && (!lastM || lastM < weekStart(d)))
     tiles.push({ k: 'measure', o: { title: 'המדידה השבועית', value: 'הגיע הזמן', status: 'דקה אחת, עם הנחיה לכל מדידה', state: 'todo', wide: true } });
   tiles.push({ k: 'sleep', o: S.sleep.v != null
     ? { title: 'שינה', value: `<span class="num">${fmtNum(S.sleep.v, 1)}</span> שעות`, status: l.sleep_start ? `${l.sleep_start.slice(0, 5)}–${l.sleep_end.slice(0, 5)}` : 'נרשם', state: 'done' }

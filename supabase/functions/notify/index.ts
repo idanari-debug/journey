@@ -74,7 +74,9 @@ async function dueFor(userId: string, L: ReturnType<typeof local>) {
   // Watchdog: yesterday's phone data never arrived (the shortcut normally fills it on the first WhatsApp open).
   if (L.min >= at(10) && L.min < at(11) && ylog?.steps == null)
     out.push({ slot: 'sync_y', title: 'נתוני אתמול לא הגיעו', body: 'הצעדים והאימון של אתמול לא נקלטו מהאייפון. פתיחה של וואטסאפ, או הרצה של "ג׳רני אתמול", משלימה אותם.', url: '#today' });
-  if (L.min >= at(9) && L.min < at(12) && (!last || daysBetween(last, L.day) >= 7) && (L.dow === 0 || (last && daysBetween(last, L.day) >= 8)))
+  // Weekly measurement: Sunday morning (and once more on Monday if missed) when this week has no measurement yet.
+  const weekSun = local(new Date(Date.now() - L.dow * 24 * 3600e3)).day;
+  if (L.min >= at(9) && L.min < at(12) && L.dow <= 1 && (!last || last < weekSun))
     out.push({ slot: 'measure', title: 'המדידה השבועית', body: 'דקה אחת עם מטר: מותניים ובטן תחתונה. זה מה שמזיז אותך במסלול.', url: '#measure' });
 
   if (L.min >= at(19) && L.min < at(20, 30)) {
