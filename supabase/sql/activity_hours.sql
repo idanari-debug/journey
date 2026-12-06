@@ -16,3 +16,7 @@ create table if not exists public.activity_hours (
 );
 alter table public.activity_hours enable row level security;
 revoke all on public.activity_hours from anon, authenticated;
+-- v14 (06.12): Nike minutes and energy per hour, spread by the share of Nike sample start times in that hour,
+-- so a session that crosses midnight becomes one workout on its 05:00 day.
+alter table public.activity_hours add column if not exists nike_min double precision check (nike_min is null or nike_min between 0 and 600);
+alter table public.activity_hours add column if not exists nike_kcal double precision check (nike_kcal is null or nike_kcal between 0 and 3000);

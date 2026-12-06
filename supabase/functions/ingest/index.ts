@@ -3,6 +3,7 @@
 // A real walk or run is recorded automatically as a workout:
 //  - nike_km >= 1 (only distance whose source is Nike Run Club, so everyday steps never count), or
 //  - with an Apple Watch: day distance >= 3 km AND >= 25 exercise minutes.
+// v14: Nike minutes and energy are kept per hour too, and the automatic workout is one per 05:00 day; Nike durations by pace.
 // v13: steps, distance and energy can arrive hour by hour (see "Hourly mode" below); the server assigns each hour to
 // its day, where a day runs from 05:00 to 04:59 of the next calendar day.
 // Auth: a private token, checked against its SHA-256 hash. It can only write these fields.
@@ -104,7 +105,10 @@ const parseHourly = (body: Record<string, unknown>, explicitDay: boolean, base: 
   const dsum = d.rows.reduce((a, r) => a + r.v, 0);
   return { day, steps: s.rows, dist: d.rows, kcal: k.rows, nikeCount, nikeTotal, distCal: d.rows.length ? Math.round(dsum * 100) / 100 : null, bad: s.bad + d.bad + k.bad };
 };
-type HrAcc = { steps?: number | null; dist?: number | null; kcal?: number | null; nike?: number | null };
+const paceK = (d: number, m: number) => `קצב ${Math.floor(m / d)}:${String(Math.round(((m / d) % 1) * 60)).padStart(2, '0')} לק״מ`;
+const effortK = (p: number) => p < 6.5 ? 5 : p < 7.5 ? 4 : p < 10.5 ? 4 : p < 12.5 ? 3 : 2;
+const EFFK = ['', '', 'קלה', 'בינונית', 'גבוהה', 'גבוהה מאוד'];
+type HrAcc = { steps?: number | null; dist?: number | null; kcal?: number | null; nike?: number | null; nmin?: number | null; nkcal?: number | null };
 
 Deno.serve(async (req) => {
   if (req.method !== 'POST') return json({ error: 'method' }, 405);
@@ -145,8 +149,15 @@ Deno.serve(async (req) => {
     let d = b - a; if (d <= 0) d += 1440; row.sleep_h = Math.round(d / 6) / 10;
   }
   const nikeKm = km(body.nike_km);
-  const nm = sumOf(body.nike_min, minutes);
-  const nikeMin = nm != null && nm > 0 && nm < 600 ? Math.round(nm) : null;
+  // v14: the shortcut sums sample durations in seconds. A short segment (e.g. 261 s before midnight) is under 600 and was
+  // read as 261 minutes. With a distance, the reading whose pace is plausible wins (2-30 min per km).
+  let nm = sumOf(body.nike_min, minutes);
+  if (nm != null && nikeKm != null && nikeKm > 0 && /^\s*[\d.,\s]+\s*$/.test(String(body.nike_min ?? ''))) {
+    const asMin = nm / nikeKm, asSec = nm / 60 / nikeKm;
+    if (!(asMin >= 2 && asMin <= 30) && asSec >= 2 && asSec <= 30) nm = nm / 60;
+  }
+  const nikeMinF = nm != null && nm > 0 && nm < 600 ? nm : null;
+  const nikeMin = nikeMinF != null ? Math.round(nikeMinF) : null;
   const nk = sumOf(body.nike_kcal, num); const nikeKcal = nk != null && nk > 0 && nk < 3000 ? Math.round(nk) : null;
   // Nike Run Club writes its distance to Health while the iPhone counts the same walk: the shortcut's
   // "walking + running" sum then holds it twice. Remove Nike's share only when the day is clearly inflated
@@ -163,7 +174,8 @@ Deno.serve(async (req) => {
   // A send without nike_start (an older shortcut) for a day whose session already moved to last night adds no minutes here.
   const movedAway = !starts.length && nikeMin != null
     ? !!(await sb.from('workouts').select('id').eq('user_id', tok.user_id).eq('moved_from', day).eq('source', 'health').limit(1)).data?.length : false;
-  if (row.exercise_min == null && nikeMin != null && !movedAway) {
+  // (Hourly mode: exercise minutes come from the stored Nike minutes of the logical day, below.)
+  if (!hourly && row.exercise_min == null && nikeMin != null && !movedAway) {
     const own = Math.round(nikeMin * (1 - nightShare));
     if (own > 0) row.exercise_min = own; else if (starts.length && !nightTail) row.exercise_min = null;
   }
@@ -177,13 +189,45 @@ Deno.serve(async (req) => {
   // Hourly mode: store this calendar date's hours, then recompute the two logical days they touch.
   // A logical day L = hours 05-23 of L + hours 00-04 of L+1. The send for date D touches L = D-1 (its night part) and L = D.
   let hoursInfo: unknown = hoursOff ? `off: ${hoursOff}` : null;
+  // v14: one automatic Nike workout per logical day, built from that day's stored hours. It replaces the v12 split
+  // (night part moved / own part) in hourly mode. Manual walks and runs are never overwritten, as before.
+  const walkRunK = ['walk', 'run', 'treadmill'];
+  const dayWorkout = async (L: string, km: number | null, mn: number | null, kc: number | null) => {
+    const uid = tok.user_id as string;
+    const { data: ws } = await sb.from('workouts').select('id, source, note, moved_from').eq('user_id', uid).eq('day', L).in('kind', walkRunK);
+    const nikeAuto = (ws || []).filter(w => w.source === 'health' && (w.moved_from != null || String(w.note || '').includes('בנייקי')));
+    const manual = (ws || []).find(w => w.source !== 'health');
+    if (km == null || km < NIKE_KM) {
+      // No session on this day (it may have been counted here by an older split): remove only Nike auto workouts.
+      if (!nikeAuto.length) return null;
+      await sb.from('workouts').delete().in('id', nikeAuto.map(w => w.id));
+      const { data: left } = await sb.from('workouts').select('id').eq('user_id', uid).eq('day', L).limit(1);
+      if (!left?.length) await sb.from('daily_logs').update({ trained: false }).eq('user_id', uid).eq('day', L).eq('trained', true);
+      return 'removed';
+    }
+    const k = Math.round(km * 100) / 100, m = mn != null && mn >= 0.5 ? Math.round(mn) : null, c = kc != null && kc >= 1 ? Math.round(kc) : null;
+    const p = m ? m / k : null, intensity = p != null ? effortK(p) : null;
+    const f = { kind: p != null && p < 7.5 ? 'run' : 'walk', duration_min: m, distance_km: k, active_kcal: c, intensity,
+      note: `${k} ק״מ בנייקי${m ? ` · ${m} דק׳ · ${paceK(k, m)}` : ''}${c ? ` · ${c} קק״ל` : ''}${intensity ? ` · עצימות ${EFFK[intensity]}` : ''}` };
+    if (nikeAuto.length) {
+      // Hours stored before v14 carry no Nike minutes or energy: never blank a value that is already there.
+      const upd: Record<string, unknown> = { ...f, day: L };
+      if (m == null) { delete upd.duration_min; delete upd.intensity; delete upd.kind; delete upd.note; }
+      if (c == null) delete upd.active_kcal;
+      await sb.from('workouts').update(upd).eq('id', nikeAuto[0].id);
+      if (nikeAuto.length > 1) await sb.from('workouts').delete().in('id', nikeAuto.slice(1).map(w => w.id));
+    } else if (manual) return 'manual kept';
+    else await sb.from('workouts').insert({ user_id: uid, day: L, source: 'health', key_lifts: [], ...f });
+    await sb.from('daily_logs').upsert({ user_id: uid, day: L, trained: true, rest_day: false }, { onConflict: 'user_id,day' });
+    return `${k} km${m ? ` ${m} min` : ''}`;
+  };
   if (hourly) {
     const uid = tok.user_id as string;
     const D = hourly.day;
-    const { data: ex0, error: e0 } = await sb.from('activity_hours').select('hour, steps, distance_km, active_kcal, nike_km').eq('user_id', uid).eq('cal_day', D);
+    const { data: ex0, error: e0 } = await sb.from('activity_hours').select('hour, steps, distance_km, active_kcal, nike_km, nike_min, nike_kcal').eq('user_id', uid).eq('cal_day', D);
     if (e0) return json({ error: e0.message }, 500);
     const cur = new Map<number, HrAcc>();
-    for (const r of ex0 || []) cur.set(r.hour, { steps: r.steps, dist: r.distance_km, kcal: r.active_kcal, nike: r.nike_km });
+    for (const r of ex0 || []) cur.set(r.hour, { steps: r.steps, dist: r.distance_km, kcal: r.active_kcal, nike: r.nike_km, nmin: r.nike_min, nkcal: r.nike_kcal });
     // A metric that arrives empty keeps what is stored (a failed search must never wipe a day); one that arrives replaces the date's column.
     const put = (key: keyof HrAcc, rows: { hour: number; v: number }[]) => {
       if (!rows.length) return;
@@ -192,18 +236,23 @@ Deno.serve(async (req) => {
     };
     put('steps', hourly.steps); put('dist', hourly.dist); put('kcal', hourly.kcal);
     // Nike's distance is spread over the hours by its share of the sample start times (as v12 splits it between days).
+    // v14: Nike minutes and energy are spread the same way, so a session that crosses midnight adds up to one workout.
     if (nikeKm != null && nikeKm > 0 && hourly.nikeTotal > 0) {
-      put('nike', [...hourly.nikeCount].map(([hour, n]) => ({ hour, v: nikeKm * n / hourly.nikeTotal })));
+      const share = (x: number) => [...hourly.nikeCount].map(([hour, n]) => ({ hour, v: x * n / hourly.nikeTotal }));
+      put('nike', share(nikeKm));
+      if (nikeMinF != null) put('nmin', share(nikeMinF));
+      if (nikeKcal != null) put('nkcal', share(nikeKcal));
     }
     const up: Record<string, unknown>[] = [], del: number[] = [];
     for (const [hour, o] of cur) {
       if (o.steps == null && o.dist == null && o.kcal == null && o.nike == null) { del.push(hour); continue; }
-      up.push({ user_id: uid, cal_day: D, hour, steps: o.steps == null ? null : Math.round(o.steps), distance_km: o.dist ?? null, active_kcal: o.kcal ?? null, nike_km: o.nike ?? null, updated_at: new Date().toISOString() });
+      up.push({ user_id: uid, cal_day: D, hour, steps: o.steps == null ? null : Math.round(o.steps), distance_km: o.dist ?? null, active_kcal: o.kcal ?? null, nike_km: o.nike ?? null,
+        nike_min: o.nike != null ? o.nmin ?? null : null, nike_kcal: o.nike != null ? o.nkcal ?? null : null, updated_at: new Date().toISOString() });
     }
     if (up.length) { const { error } = await sb.from('activity_hours').upsert(up, { onConflict: 'user_id,cal_day,hour' }); if (error) return json({ error: error.message }, 500); }
     if (del.length) { const { error } = await sb.from('activity_hours').delete().eq('user_id', uid).eq('cal_day', D).in('hour', del); if (error) return json({ error: error.message }, 500); }
 
-    const { data: all, error: e1 } = await sb.from('activity_hours').select('cal_day, hour, steps, distance_km, active_kcal, nike_km')
+    const { data: all, error: e1 } = await sb.from('activity_hours').select('cal_day, hour, steps, distance_km, active_kcal, nike_km, nike_min, nike_kcal')
       .eq('user_id', uid).in('cal_day', [prevDay(D), D, nextDay(D)]);
     if (e1) return json({ error: e1.message }, 500);
     const hrs = all || [];
@@ -214,7 +263,7 @@ Deno.serve(async (req) => {
       // A day with no hours of its own yet (before the move to hours) is never touched.
       if (!own.some(r => r.steps != null)) { logical.push({ day: L, skipped: 'no hours of its own' }); continue; }
       const part = [...own, ...tail];
-      const sum = (k: 'steps' | 'distance_km' | 'active_kcal' | 'nike_km') => { const v = part.map(r => r[k]).filter((x): x is number => x != null); return v.length ? v.reduce((a, b) => a + b, 0) : null; };
+      const sum = (k: 'steps' | 'distance_km' | 'active_kcal' | 'nike_km' | 'nike_min' | 'nike_kcal') => { const v = part.map(r => r[k]).filter((x): x is number => x != null); return v.length ? v.reduce((a, b) => a + b, 0) : null; };
       const st = sum('steps'), dk = sum('distance_km'), kc = sum('active_kcal'), nk = sum('nike_km');
       let dist = dk;
       if (dist != null && nk != null && nk > 0 && st && st > 0 && dist * 1000 / st > 1.0) dist = Math.max(dist - nk, st * 0.0007);
@@ -222,13 +271,17 @@ Deno.serve(async (req) => {
       if (st != null && st <= 100000) out.steps = Math.round(st);
       out.distance_km = dist != null && dist <= 100 ? Math.round(dist * 100) / 100 : null;
       out.active_kcal = kc != null && kc <= 6000 ? Math.round(kc) : null;
+      // v14: the Nike session of the logical day, whatever calendar date each part fell on.
+      const nmn = sum('nike_min'), nkc = sum('nike_kcal');
+      if (!('exercise_min' in body)) out.exercise_min = nmn != null && nmn >= 0.5 && nk != null && nk > 0 ? Math.round(nmn) : null;
       const { error } = await sb.from('daily_logs').upsert(out, { onConflict: 'user_id,day' });
       if (error) return json({ error: error.message }, 500);
-      logical.push({ day: L, steps: out.steps ?? null, distance_km: out.distance_km, active_kcal: out.active_kcal, ...(nextDay(L) <= todayIL() && !hrs.some(r => r.cal_day === nextDay(L)) ? { night_missing: true } : {}) });
+      const wk = await dayWorkout(L, nk, nmn, nkc);
+      logical.push({ day: L, steps: out.steps ?? null, distance_km: out.distance_km, active_kcal: out.active_kcal, exercise_min: out.exercise_min ?? null, workout: wk, ...(nextDay(L) <= todayIL() && !hrs.some(r => r.cal_day === nextDay(L)) ? { night_missing: true } : {}) });
     }
     hoursInfo = { date: D, rows: up.length, bad: hourly.bad, logical };
   }
-  console.log('ingest v13', JSON.stringify({ day, hours: hoursInfo }));
+  console.log('ingest v14', JSON.stringify({ day, hours: hoursInfo }));
 
   // Automatic walk/run workout.
   const pace = (d: number, m: number) => `קצב ${Math.floor(m / d)}:${String(Math.round(((m / d) % 1) * 60)).padStart(2, '0')} לק״מ`;
@@ -249,7 +302,9 @@ Deno.serve(async (req) => {
   const log = (d: string, p: Record<string, unknown>) => sb.from('daily_logs').upsert({ user_id: tok.user_id, day: d, ...p }, { onConflict: 'user_id,day' });
   const walkRun = ['walk', 'run', 'treadmill'];
   const result: string[] = [];
-  if (nikeKm != null && nikeKm >= NIKE_KM) {
+  if (hourly) {
+    // v14: handled per logical day above.
+  } else if (nikeKm != null && nikeKm >= NIKE_KM) {
     const night = part(nightShare), own = part(1 - nightShare);
     // Last night's part: the workout already moved from this day, or (first time) this day's own health
     // workout when the whole session was at night, or a new one on the day before.
