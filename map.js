@@ -5,7 +5,7 @@
 // Complete days since the last measurement leave footprints ahead of you; they never move the marker.
 import { journeyIndex, goals, REGIONS, regionOfStation, isCompleteDay, lastMeasureDate, weekStart, weekReport, daySupplies } from './engine.js';
 import { store as data } from './data.js';
-import { esc, fmtNum, fmtDay, iso, shiftDay, daysBetween, sheet, reduced, hourNow } from './ui.js';
+import { esc, fmtNum, fmtDay, iso, shiftDay, daysBetween, sheet, reduced, hourNow, loadGsap } from './ui.js';
 
 // One illustrated world (assets/world/map.webp, 900 x 2510, the island cut out with a transparent background): summit on top, then crater, hills, coast at the bottom.
 // ROAD traces the real road in the picture (image pixels, from the beach up to the peak), snapped to the road's colour.
@@ -122,7 +122,7 @@ export function mapHtml() {
       <img class="jm-img mist" src="${MAP_IMG}" alt="">
       <img class="jm-img lit" src="${MAP_IMG}" alt="">
       ${dusk() ? '<div class="jm-dusk"></div>' : ''}
-      ${ORDER.map(r => `<span class="jm-name ${regionState(r)}" style="top:calc(${pctY(BANDS[BAND_OF[r][0]])}% + 14px)">${esc(REGIONS[r].name)}</span>`).join('')}
+      ${ORDER.map(r => `<span class="jm-name ${regionState(r)}" data-r="${r}" style="top:calc(${pctY(BANDS[BAND_OF[r][0]])}% + 14px)">${esc(REGIONS[r].name)}</span>`).join('')}
       <svg class="jm-road" viewBox="0 0 ${MW} ${MH}" preserveAspectRatio="none" aria-hidden="true">
         <defs>
           <filter id="jmGlow" x="-20%" y="-5%" width="140%" height="110%"><feGaussianBlur stdDeviation="7"/></filter>
@@ -157,6 +157,10 @@ export function journeyCards() {
 }
 
 // After the map is in the page: draw the reveal, centre on the marker, wire the stations.
+// Accuracy first: "אתה כאן", the index and the header show the true values from the first frame.
+// Only the story of how you got there plays: the line runs from where you were, each station lights
+// when the line reaches it, a new region is painted from its border when the line passes its gate station,
+// and the "new region" sheet opens only after all of that ended. On a live refresh nothing animates.
 export function bindMap(view, { entering }) {
   const m = view.querySelector('.jmap'); if (!m) return;
   const J = journeyIndex();
@@ -165,31 +169,98 @@ export function bindMap(view, { entering }) {
   const L = done.getTotalLength(), L0 = old.getTotalLength();
   old.remove();
   const animate = entering && to > from + 0.001 && !reduced();
-  // the lit path: a soft glow and a bright core, drawn together
   for (const el of [done, glow]) {
     el.style.strokeDasharray = `${L} ${L}`;
     el.style.strokeDashoffset = animate ? `${L - L0}` : '0';
   }
-  if (animate) requestAnimationFrame(() => requestAnimationFrame(() => { for (const el of [done, glow]) { el.style.transition = 'stroke-dashoffset 2.4s cubic-bezier(.3,.7,.2,1)'; el.style.strokeDashoffset = '0'; } }));
-  // a new region: the colour rises from the old edge to the new one (instant when there is no animation)
   const front = Number(m.dataset.front);
-  if (parseFloat(m.style.getPropertyValue('--f')) !== front) {
-    if (entering && !reduced()) requestAnimationFrame(() => requestAnimationFrame(() => { m.classList.add('rise'); m.style.setProperty('--f', front + '%'); }));
-    else m.style.setProperty('--f', front + '%');
+  const prevRegion = store('journey.seenRegion', 0);
+  const newRegion = entering && J.regionIdx > prevRegion ? J.regionIdx : null;
+  if (animate) playReveal(m, { from, to, L, done, glow, front, region: newRegion });
+  else {
+    // no line to draw: the colour still rises once to the new edge on entering (instant otherwise), as before
+    if (parseFloat(m.style.getPropertyValue('--f')) !== front) {
+      if (entering && !reduced()) requestAnimationFrame(() => requestAnimationFrame(() => { m.classList.add('rise'); m.style.setProperty('--f', front + '%'); }));
+      else m.style.setProperty('--f', front + '%');
+    }
+    if (newRegion != null) setTimeout(() => regionOpened(newRegion), 300);
   }
   if (entering) {
     const me = m.querySelector('.jm-me');
     requestAnimationFrame(() => me.scrollIntoView({ block: 'center', behavior: 'auto' }));
   }
   save('journey.seenPos', to);
-  const prevRegion = store('journey.seenRegion', 0);
-  if (J.regionIdx > prevRegion && entering) setTimeout(() => regionOpened(J.regionIdx), animate ? 1800 : 300);
   save('journey.seenRegion', J.regionIdx);
   // station dates are remembered on this device the first time a station is reached
   const dates = store('journey.stationDates', {});
   for (let s = 1; s <= J.station; s++) if (!dates[s]) dates[s] = iso();
   save('journey.stationDates', dates);
   m.querySelectorAll('.jm-st').forEach(b => b.onclick = () => stationSheet(Number(b.dataset.st), J, dates));
+}
+
+// The reveal as one timeline (GSAP, loaded on demand). The moment the line reaches a station is found by
+// inverting the ease, so a station lights exactly when the bright tip arrives, not by a guess per frame.
+// While the reveal plays the app does not re-render the screen (app.js busy()); a refresh waits for 'reveal-done'.
+export let revealing = false;
+const revealDone = () => { if (!revealing) return; revealing = false; document.dispatchEvent(new Event('reveal-done')); };
+async function playReveal(m, { from, to, L, done, glow, front, region }) {
+  revealing = true;
+  const lit = []; for (let s = Math.floor(from) + 1; s <= Math.floor(to + 1e-9) && s <= 12; s++) lit.push(s);
+  const stEl = (s) => m.querySelector(`.jm-st[data-st="${s}"]`);
+  const gate = region != null ? REGIONS[region].from : null;
+  const newName = region != null ? m.querySelector(`.jm-name[data-r="${region}"]`) : null;
+  lit.forEach(s => stEl(s)?.classList.remove('done'));
+  newName?.classList.add('ahead');
+  const finish = () => { // the final, true state at once
+    for (const el of [done, glow]) el.style.strokeDashoffset = '0';
+    lit.forEach(s => stEl(s)?.classList.add('done'));
+    newName?.classList.remove('ahead');
+    m.style.setProperty('--f', front + '%');
+  };
+  let gsap;
+  try { gsap = await Promise.race([loadGsap(), new Promise((_, rej) => setTimeout(() => rej(new Error('slow')), 2500))]); }
+  catch { finish(); revealDone(); if (region != null) setTimeout(() => regionOpened(region), 300); return; }
+  if (!m.isConnected) { revealDone(); if (region != null) regionOpened(region); return; }
+
+  // lengths along the very curve that is drawn, sampled once, so the bright tip matches the data position
+  const probe = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  probe.setAttribute('fill', 'none'); m.querySelector('.jm-road').append(probe);
+  const N = 40, table = [...Array(N + 1)].map((_, i) => { const p = from + (to - from) * i / N; probe.setAttribute('d', curve(upTo(p))); return probe.getTotalLength(); });
+  probe.remove();
+  const lenFor = (p) => { const f = Math.max(0, Math.min(N, (p - from) / (to - from) * N)), i = Math.min(N - 1, Math.floor(f)); return table[i] + (table[i + 1] - table[i]) * (f - i); };
+
+  const D = Math.min(2.4, Math.max(1.4, 0.9 + 0.55 * (to - from)));
+  const EASE = 'power2.inOut', ease = gsap.parseEase(EASE);
+  const timeAt = (p) => { const target = (p - from) / (to - from); let lo = 0, hi = 1; for (let i = 0; i < 30; i++) { const mid = (lo + hi) / 2; if (ease(mid) < target) lo = mid; else hi = mid; } return lo * D; };
+  const proxy = { p: from };
+  const tl = gsap.timeline({ delay: 0.25, onComplete: revealDone });
+  setTimeout(revealDone, 8000); // a safety net: never block live updates for long
+  tl.to(proxy, { p: to, duration: D, ease: EASE, onUpdate: () => { const off = L - lenFor(proxy.p); done.style.strokeDashoffset = off; glow.style.strokeDashoffset = off; } }, 0);
+  let end = D;
+  for (const s of lit) {
+    const t = timeAt(s);
+    tl.call(() => lightStation(m, stEl(s)), null, t);
+    if (s === gate) {
+      tl.call(() => newName?.classList.remove('ahead'), null, t);
+      tl.to(m, { '--f': front + '%', duration: 1.7, ease: 'power2.out' }, t);
+      end = Math.max(end, t + 1.7);
+    }
+  }
+  // a region whose gate was passed before (rare): paint it from the start of the line
+  if (region != null && !lit.includes(gate)) { tl.call(() => newName?.classList.remove('ahead'), null, 0); tl.to(m, { '--f': front + '%', duration: 1.7, ease: 'power2.out' }, 0); end = Math.max(end, 1.7); }
+  if (region != null) tl.call(() => regionOpened(region), null, end + 0.35);
+}
+
+// A station lights the moment the line reaches it: one short swell and a ring that fades out. Once, never looping.
+function lightStation(m, b) {
+  if (!b) return;
+  b.classList.add('done');
+  b.animate?.([{ transform: 'translate(-50%,-50%) scale(1)' }, { transform: 'translate(-50%,-50%) scale(1.32)' }, { transform: 'translate(-50%,-50%) scale(1)' }], { duration: 320, easing: 'ease-out' });
+  const ring = document.createElement('i');
+  ring.className = 'jm-ring'; ring.style.left = b.style.left; ring.style.top = b.style.top;
+  b.parentElement.append(ring);
+  const a = ring.animate?.([{ transform: 'translate(-50%,-50%) scale(1)', opacity: 0.9 }, { transform: 'translate(-50%,-50%) scale(2.6)', opacity: 0 }], { duration: 600, easing: 'ease-out' });
+  if (a) a.onfinish = () => ring.remove(); else ring.remove();
 }
 
 const regionOf = regionOfStation;

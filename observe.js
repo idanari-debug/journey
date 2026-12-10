@@ -22,6 +22,8 @@ export function showObservation({ before, after, prev, now, weightNow, weightWee
   if (db != null) rows.push(['בטן תחתונה', db, 'ס״מ', 1]);
   if (dWt != null) rows.push(['מגמת משקל', dWt, 'ק״ג', 1]);
   const toNext = Math.max(0, after.nextStationAt - after.index);
+  // when the body moved, the map is where you see it: the line runs there from where you were
+  const moved = !first && after.index > before.index;
   const note = first
     ? 'מכאן נמדד הכול. מהשבוע הבא כל מדידה תזיז אותך במסלול.'
     : (dw != null && dw <= -0.3) || (db != null && db <= -0.3)
@@ -43,7 +45,8 @@ export function showObservation({ before, after, prev, now, weightNow, weightWee
       <div class="obs-region">${after.region.name} · תחנה <span class="num">${after.station}</span> מתוך <span class="num">${STATIONS}</span></div>
       ${rows.length ? `<div class="obs-rows">${rows.map(([l, v, u, dd]) => `<div class="${v < -0.05 ? 'good' : v > 0.05 ? 'up' : ''}"><span>${l}</span><b><span class="num">${sign(v, dd)}</span> ${u}</b></div>`).join('')}</div>` : ''}
       <p class="obs-note">${note}</p>
-      <button class="btn" data-obs-close>המשך</button>
+      ${moved ? '<button class="btn" data-obs-map>לראות על המפה</button>' : ''}
+      <button class="btn ${moved ? 'ghost' : ''}" data-obs-close>המשך</button>
     </div>`;
   document.body.appendChild(el);
   requestAnimationFrame(() => el.classList.add('in'));
@@ -55,5 +58,7 @@ export function showObservation({ before, after, prev, now, weightNow, weightWee
   } else n.textContent = fmtNum(after.index, 1);
   const close = () => { el.classList.remove('in'); setTimeout(() => el.remove(), 300); };
   el.querySelector('[data-obs-close]').onclick = close;
-  el.querySelector('[data-obs-close]').focus({ preventScroll: true });
+  const toMap = el.querySelector('[data-obs-map]');
+  if (toMap) toMap.onclick = () => { close(); setTimeout(() => document.dispatchEvent(new CustomEvent('journey-go', { detail: 'journey' })), 320); };
+  (toMap || el.querySelector('[data-obs-close]')).focus({ preventScroll: true });
 }

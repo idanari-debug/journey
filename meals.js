@@ -1,7 +1,7 @@
 // Journey — food: items grouped into meals (breakfast, lunch, dinner, snacks).
 // A meal can hold several items: two plates photographed apart, a protein shake added later, a fixed item.
 import { store, addMeal, deleteMeal, addFixedMeal, updateMeal, updateFixedMeal, removeFixedMeal, sb } from './data.js';
-import { esc, iso, fmtNum, sheet, toast, hourNow } from './ui.js';
+import { esc, iso, fmtNum, sheet, toast, hourNow, reduced, glide, edgeScroll, pointAt } from './ui.js';
 
 export const STATION_URL = 'https://claude.ai/artifact/5FUPfTohNMTnUkYxhyJShq';
 export const SLOTS = [['breakfast', 'בוקר'], ['lunch', 'צהריים'], ['dinner', 'ערב'], ['snack', 'נשנושים ותוספות']];
@@ -49,33 +49,53 @@ document.addEventListener('click', (e) => {
 });
 
 // Drag a meal by its grip onto another meal of the day (e.g. dinner → lunch). Saved on release.
+// Near the top or bottom edge the page scrolls by itself; on release the row glides into its new group,
+// and if the save fails it glides back, so the list never shows a place that was not saved.
 let mdrag = null;
+const placeRow = () => {
+  const { row, x, y, x0, y0, sy0 } = mdrag;
+  row.style.transform = `translate(${x - x0}px, ${y - y0 + (scrollY - sy0)}px)`;
+  const grp = pointAt(x, y, row)?.closest('[data-drop]');
+  document.querySelectorAll('[data-drop].drop-on').forEach(g => g !== grp && g.classList.remove('drop-on'));
+  if (grp && grp.dataset.drop !== mdrag.from) grp.classList.add('drop-on');
+  mdrag.over = grp?.dataset.drop || null;
+};
+const moveRow = (row, target) => {
+  const rows = [...document.querySelectorAll('.meal-row')];
+  const from = row.getBoundingClientRect(); // where the finger left it
+  row.style.transform = '';
+  glide(rows, () => target.append(row), { skip: row });
+  const to = row.getBoundingClientRect();
+  if (!reduced()) row.animate?.([{ transform: `translate(${from.left - to.left}px, ${from.top - to.top}px)` }, { transform: 'none' }], { duration: 240, easing: 'cubic-bezier(.2,.8,.2,1)' });
+};
+const settle = (row) => {
+  const from = row.getBoundingClientRect(); row.style.transform = '';
+  const to = row.getBoundingClientRect();
+  if (!reduced()) row.animate?.([{ transform: `translate(${from.left - to.left}px, ${from.top - to.top}px)` }, { transform: 'none' }], { duration: 200, easing: 'cubic-bezier(.2,.8,.2,1)' });
+};
 document.addEventListener('pointerdown', (e) => {
   const g = e.target.closest('[data-grip]'); if (!g) return;
-  const row = g.closest('.meal-row'), r = row.getBoundingClientRect();
+  const row = g.closest('.meal-row');
   e.preventDefault(); g.setPointerCapture(e.pointerId);
-  mdrag = { id: g.dataset.grip, row, g, y0: e.clientY, x0: e.clientX, from: row.closest('[data-drop]')?.dataset.drop, over: null };
+  mdrag = { id: g.dataset.grip, row, g, y0: e.clientY, x0: e.clientX, x: e.clientX, y: e.clientY, sy0: scrollY, from: row.closest('[data-drop]')?.dataset.drop, over: null };
+  mdrag.stopScroll = edgeScroll(() => mdrag ? mdrag.y : null, () => mdrag && placeRow());
   row.classList.add('dragging'); document.body.classList.add('meal-dragging');
 });
 document.addEventListener('pointermove', (e) => {
   if (!mdrag) return;
-  mdrag.row.style.transform = `translate(${e.clientX - mdrag.x0}px, ${e.clientY - mdrag.y0}px)`;
-  mdrag.row.style.pointerEvents = 'none';
-  const grp = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-drop]');
-  mdrag.row.style.pointerEvents = '';
-  document.querySelectorAll('[data-drop].drop-on').forEach(x => x !== grp && x.classList.remove('drop-on'));
-  if (grp && grp.dataset.drop !== mdrag.from) grp.classList.add('drop-on');
-  mdrag.over = grp?.dataset.drop || null;
+  mdrag.x = e.clientX; mdrag.y = e.clientY; placeRow();
 });
 const mend = async () => {
   if (!mdrag) return;
-  const { id, row, over, from } = mdrag; mdrag = null;
-  row.classList.remove('dragging'); row.style.transform = ''; document.body.classList.remove('meal-dragging');
+  const { id, row, over, from, stopScroll } = mdrag; mdrag = null; stopScroll();
+  row.classList.remove('dragging'); document.body.classList.remove('meal-dragging');
   document.querySelectorAll('[data-drop].drop-on').forEach(x => x.classList.remove('drop-on'));
-  if (!over || over === from) return;
-  const target = document.querySelector(`[data-drop="${over}"]`); target?.append(row); // move now, the save follows
+  const home = document.querySelector(`[data-drop="${from}"]`);
+  if (!over || over === from) { settle(row); return; } // back to the same place it came from
+  const target = document.querySelector(`[data-drop="${over}"]`);
+  if (target) moveRow(row, target); else row.style.transform = ''; // move now, the save follows
   try { await updateMeal(id, { slot: over }); toast(`הועבר ל${SLOT_NAME[over].split(' ')[0]}`); }
-  catch { toast('לא הועבר, בדוק רשת', true); }
+  catch { if (home && row.isConnected) moveRow(row, home); toast('לא הועבר, בדוק רשת', true); }
 };
 document.addEventListener('pointerup', mend); document.addEventListener('pointercancel', mend);
 

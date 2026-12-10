@@ -15,6 +15,7 @@ const isField = (t) => t && t.closest && t.closest('input,textarea,select,[conte
 document.addEventListener('contextmenu', (e) => { if (!isField(e.target)) e.preventDefault(); });
 document.addEventListener('dragstart', (e) => { if (e.target && (e.target.tagName === 'IMG' || e.target.closest?.('svg'))) e.preventDefault(); });
 import { sorting } from './ui.js';
+import { revealing } from './map.js';
 
 const view = document.getElementById('view');
 const tabbar = document.querySelector('.tabbar');
@@ -46,13 +47,16 @@ function rerender() { go(current, { keepScroll: true }); }
 setRerender(rerender);
 
 // Live: re-render when data changes, but never under the user's fingers (open sheet or focused field).
-const busy = () => sorting || document.querySelector('.sheet-back') || (document.activeElement && view.contains(document.activeElement) && /INPUT|TEXTAREA/.test(document.activeElement.tagName));
+const busy = () => sorting || revealing || document.querySelector('.sheet-back') || (document.activeElement && view.contains(document.activeElement) && /INPUT|TEXTAREA/.test(document.activeElement.tagName));
 let t;
 onChange(() => { clearTimeout(t); t = setTimeout(() => { if (busy()) dirty = true; else rerender(); }, 380); });
 document.addEventListener('sheet-closed', () => { if (dirty) { dirty = false; rerender(); } });
+document.addEventListener('reveal-done', () => { if (dirty && !busy()) { dirty = false; rerender(); } });
 view.addEventListener('focusout', () => setTimeout(() => { if (dirty && !busy()) { dirty = false; rerender(); } }, 50));
 
 tabs.forEach(b => b.addEventListener('click', () => go(b.dataset.tab)));
+// Another part of the app can ask to open a screen (the observation point opens the map). Only known screens.
+document.addEventListener('journey-go', (e) => { if (userId && Object.hasOwn(SCREENS, e.detail)) go(e.detail); });
 
 // Refresh from the cloud when the app comes back to the foreground (the coach may have written a briefing).
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && userId) { loadAll(userId).catch(() => {}); setTimeout(checkPendingPaste, 400); } });
@@ -73,6 +77,7 @@ async function boot() {
   tabbar.hidden = false;
   let start = 'today';
   try { start = localStorage.getItem('journey.tab') || 'today'; } catch {}
+  clearTimeout(t); // the first screen is drawn from the data just loaded; no second render on top of it
   if (location.hash) { openLink(location.hash); history.replaceState(null, '', location.pathname); } else go(start);
   refreshPush();
 }
