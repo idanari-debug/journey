@@ -62,6 +62,55 @@ export function lineChart(points, { goal, h = 140, unit = '', digits = 1 } = {})
   </svg>`;
 }
 
+// ---- Motion helpers ----------------------------------------------------------------------------
+// Glide: run a DOM change, then let the moved elements slide from where they were to where they are now,
+// instead of jumping. Positions only (transform), never values. Instant under reduced motion.
+export function glide(nodes, change, { dur = 220, skip } = {}) {
+  if (reduced()) { change(); return; }
+  const before = new Map(nodes.map(n => [n, n.getBoundingClientRect()]));
+  change();
+  for (const [n, r] of before) {
+    if (n === skip || !n.isConnected) continue;
+    n.getAnimations?.().forEach(a => a.cancel());
+    const a = n.getBoundingClientRect(), dx = r.left - a.left, dy = r.top - a.top;
+    if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
+    n.animate?.([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: dur, easing: 'cubic-bezier(.2,.8,.2,1)' });
+  }
+}
+
+// While a finger drags near the top or bottom edge, the page scrolls by itself, so a card can reach any place.
+// getY returns the finger's current clientY (or null when the drag ended); onScroll repositions the dragged item.
+export function edgeScroll(getY, onScroll) {
+  let raf = 0;
+  const loop = () => {
+    const y = getY(); if (y == null) return;
+    const top = 90, bottom = innerHeight - 120; // the tab bar sits at the bottom
+    const v = y < top ? -Math.ceil((top - y) / top * 14) : y > bottom ? Math.ceil((y - bottom) / 120 * 14) : 0;
+    if (v) { const before = scrollY; scrollBy(0, v); if (scrollY !== before) onScroll(); }
+    raf = requestAnimationFrame(loop);
+  };
+  raf = requestAnimationFrame(loop);
+  return () => cancelAnimationFrame(raf);
+}
+
+// The animation engine (GSAP, a local copy in lib/) is loaded only when a screen needs it, once.
+let gsapReady = null;
+export function loadGsap() {
+  if (window.gsap) return Promise.resolve(window.gsap);
+  gsapReady ??= new Promise((res, rej) => {
+    const s = document.createElement('script');
+    s.src = 'lib/gsap.min.js';
+    s.onload = () => window.gsap ? res(window.gsap) : rej(new Error('gsap'));
+    s.onerror = () => { gsapReady = null; rej(new Error('gsap')); };
+    document.head.append(s);
+  });
+  return gsapReady;
+}
+
+// What is under the finger, ignoring the item being dragged (and everything inside it, icons included:
+// svg keeps pointer-events for the picture protection, so hiding the item alone is not enough).
+export const pointAt = (x, y, dragged) => document.elementsFromPoint(x, y).find(el => !dragged.contains(el)) || null;
+
 // ---- Personal order by dragging -------------------------------------------------------------
 // Saved per screen on this device. Unknown keys keep their default place at the end.
 export const savedOrder = (name, keys) => {
@@ -78,32 +127,38 @@ export function editOrder(container, name, { onDone } = {}) {
   container.classList.add('editing');
   const items = () => [...container.querySelectorAll(':scope > [data-key]')];
   let drag = null;
+  // keep the item under the finger wherever its slot now is; the other cards glide out of the way
+  const track = () => {
+    const { it, x, y } = drag;
+    const under = pointAt(x, y, it)?.closest('[data-key]');
+    // a card still gliding is not a target yet, so two cards never swap back and forth
+    if (under && under !== it && under.parentElement === container && !under.getAnimations?.().length) {
+      const list = items(), a = list.indexOf(it), b = list.indexOf(under);
+      glide(list, () => under.insertAdjacentElement(a < b ? 'afterend' : 'beforebegin', it), { skip: it });
+    }
+    const r = it.getBoundingClientRect(), nx = r.left - drag.tx, ny = r.top - drag.ty;
+    drag.tx = x - drag.gx - nx; drag.ty = y - drag.gy - ny;
+    it.style.transform = `translate(${drag.tx}px, ${drag.ty}px)`;
+  };
   const down = (e) => {
     const it = e.target.closest('[data-key]'); if (!it || it.parentElement !== container) return;
     e.preventDefault();
     const r = it.getBoundingClientRect();
-    drag = { it, gx: e.clientX - r.left, gy: e.clientY - r.top, tx: 0, ty: 0, id: e.pointerId };
+    drag = { it, gx: e.clientX - r.left, gy: e.clientY - r.top, tx: 0, ty: 0, id: e.pointerId, x: e.clientX, y: e.clientY };
     it.setPointerCapture(e.pointerId); it.classList.add('dragging');
+    drag.stopScroll = edgeScroll(() => drag ? drag.y : null, () => drag && track());
   };
   const move = (e) => {
     if (!drag || e.pointerId !== drag.id) return;
-    const { it } = drag;
-    it.style.pointerEvents = 'none';
-    const under = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-key]');
-    it.style.pointerEvents = '';
-    if (under && under !== it && under.parentElement === container) {
-      const list = items(), a = list.indexOf(it), b = list.indexOf(under);
-      under.insertAdjacentElement(a < b ? 'afterend' : 'beforebegin', it);
-    }
-    // keep the item under the finger wherever its slot now is
-    const r = it.getBoundingClientRect(), nx = r.left - drag.tx, ny = r.top - drag.ty;
-    drag.tx = e.clientX - drag.gx - nx; drag.ty = e.clientY - drag.gy - ny;
-    it.style.transform = `translate(${drag.tx}px, ${drag.ty}px)`;
+    drag.x = e.clientX; drag.y = e.clientY; track();
   };
   const up = (e) => {
     if (!drag || e.pointerId !== drag.id) return;
-    drag.it.classList.remove('dragging'); drag.it.style.transform = '';
-    drag = null; saveOrder(name, items().map(x => x.dataset.key));
+    const { it, tx, ty, stopScroll } = drag; drag = null; stopScroll();
+    it.classList.remove('dragging'); it.style.transform = '';
+    // settle into the slot instead of jumping there
+    if (!reduced() && (tx || ty)) it.animate?.([{ transform: `translate(${tx}px, ${ty}px)` }, { transform: 'none' }], { duration: 200, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    saveOrder(name, items().map(x => x.dataset.key));
   };
   container.addEventListener('pointerdown', down); container.addEventListener('pointermove', move);
   container.addEventListener('pointerup', up); container.addEventListener('pointercancel', up);

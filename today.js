@@ -84,8 +84,10 @@ export function renderToday(view, { go }) {
 
     ${weekRowHtml(day)}`;
 
-  view.querySelector('[data-prev]').onclick = () => { day = shiftDay(day, -1); renderToday(view, { go }); };
-  view.querySelector('[data-next]').onclick = () => { if (day < today) { day = shiftDay(day, 1); renderToday(view, { go }); } };
+  // the other day slides in from the side of the arrow (RTL: an earlier day comes from the right), readable from the first frame
+  const dayIn = (dx) => { if (!reduced()) view.animate?.([{ transform: `translateX(${dx}px)`, opacity: 0.6 }, { transform: 'none', opacity: 1 }], { duration: 200, easing: 'cubic-bezier(.2,.8,.2,1)' }); };
+  view.querySelector('[data-prev]').onclick = () => { day = shiftDay(day, -1); renderToday(view, { go }); dayIn(16); };
+  view.querySelector('[data-next]').onclick = () => { if (day < today) { day = shiftDay(day, 1); renderToday(view, { go }); dayIn(-16); } };
   view.querySelector('[data-settings]').onclick = () => go('settings');
   view.querySelector('[data-hero]').onclick = () => go('journey');
   view.querySelectorAll('[data-add-slot]').forEach(b => b.onclick = () => openMeals(day, b.dataset.addSlot));
@@ -99,6 +101,27 @@ export function renderToday(view, { go }) {
   bindEvening(view, day, { openMeals, openTrain: openTrainingFor, rerender: () => renderToday(view, { go }) });
   bindDaily(view, { openDay: (d) => { day = d; renderToday(view, { go }); window.scrollTo(0, 0); } });
   pushNudge(view);
+  boardFeedback(view);
+}
+
+// After a save the whole screen is rebuilt with the new numbers. So the eye finds what changed, the tile that
+// changed answers once and its bar moves from the previous value to the new one. The numbers are final at once.
+let lastBoard = null;
+function boardFeedback(view) {
+  const tiles = [...view.querySelectorAll('[data-tile]')];
+  const pct = (el) => el ? parseFloat(el.style.getPropertyValue('--w')) || 0 : null;
+  const now = { day, tiles: {}, board: pct(view.querySelector('.board-bar i')) };
+  for (const t of tiles) now.tiles[t.dataset.tile] = { sig: t.className.replace(/\s*(pop|changed)\b/g, '') + '|' + t.querySelector('.tile-v')?.textContent + '|' + t.querySelector('.tile-st')?.textContent, p: pct(t.querySelector('.tile-bar i')) };
+  const prev = lastBoard; lastBoard = now;
+  if (!prev || prev.day !== day || reduced()) return;
+  const slide = (el, a, b) => { if (el && a != null && b != null && Math.abs(a - b) >= 1) el.animate?.([{ width: a + '%' }, { width: b + '%' }], { duration: 450, easing: 'cubic-bezier(.2,.8,.2,1)' }); };
+  for (const t of tiles) {
+    const k = t.dataset.tile, a = prev.tiles[k], b = now.tiles[k];
+    if (!a || a.sig === b.sig) continue;
+    t.classList.add('changed'); t.addEventListener('animationend', () => t.classList.remove('changed'), { once: true });
+    slide(t.querySelector('.tile-bar i'), a.p, b.p);
+  }
+  slide(view.querySelector('.board-bar i'), prev.board, now.board);
 }
 
 // One gentle invitation to turn on reminders, until enabled or dismissed.
@@ -387,8 +410,16 @@ function openWater() {
   const fill = s.el.querySelector('[data-fill]'), wave = s.el.querySelector('[data-wave]');
   const gl = s.el.querySelector('[data-goal]'), gll = s.el.querySelector('[data-goal-l]');
   gl.setAttribute('y1', yOf(goal)); gl.setAttribute('y2', yOf(goal)); gll.style.top = `${yOf(goal) / 300 * 100}%`;
+  const wbox = s.el.querySelector('.wb'), bottleEl = s.el.querySelector('[data-bottle]');
+  let atGoal = v >= goal;
+  wbox.classList.toggle('at-goal', atGoal);
   const show = () => {
     const y = yOf(v); fill.setAttribute('y', y); wave.setAttribute('y', y - 3);
+    bottleEl.setAttribute('aria-valuenow', v); bottleEl.setAttribute('aria-valuetext', `${fmtNum(v / 1000, 2)} ליטר`);
+    if ((v >= goal) !== atGoal) {
+      atGoal = v >= goal; wbox.classList.toggle('at-goal', atGoal);
+      if (atGoal && !reduced()) { gll.classList.remove('hit'); void gll.offsetWidth; gll.classList.add('hit'); }
+    }
     s.el.querySelector('[data-v]').textContent = fmtNum(v / 1000, 2);
     s.el.querySelector('[data-left]').textContent = v >= goal ? 'ביעד היומי' : `חסרים ${fmtNum((goal - v) / 1000, 2)} ליטר ליעד`;
   };
