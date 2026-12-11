@@ -1,6 +1,6 @@
 // Journey — "המסלול": the Journey Index, 12 stations, charts, health guards and quality of the road.
 import { store } from './data.js';
-import { journeyIndex, weekly, trendSeries, guards, roadQuality, forecast, goals, REGIONS, calibration, strength, targets } from './engine.js';
+import { journeyIndex, weekly, trendSeries, weightNow, guards, roadQuality, forecast, goals, REGIONS, calibration, strength, targets } from './engine.js';
 import { esc, fmtNum, fmtDay, lineChart } from './ui.js';
 import { openMeasure } from './measure.js';
 
@@ -43,8 +43,10 @@ export function renderRoute(view, { embedded = false } = {}) {
       ${lineChart(wk.filter(w => w.belly != null).map(w => ({ x: w.date, y: w.belly })), { goal: G.goal.belly })}
     </section>
     <section class="card">
-      <div class="card-h"><h2>מגמת משקל</h2><span class="muted small">ממוצע 7 ימים, ק״ג</span></div>
+      <div class="card-h"><h2>מגמת משקל</h2><span class="muted small">החלקה של כל השקילות, ק״ג</span></div>
       ${lineChart(trendSeries(), { goal: (G.goal.weight_lo + G.goal.weight_hi) / 2 })}
+      ${(() => { const n = weightNow(); return n ? `<p class="small"><strong>משקל נוכחי משוער: ${n.value.toFixed(1)} ק״ג</strong> <span class="muted">(קו ישר דרך ${n.n} השקילות של השבועיים האחרונים)</span></p>` : ''; })()}
+      <p class="muted small">המגמה זוכרת כעשרה ימים כדי ששקילה אחת לא תקפיץ אותה, ולכן בזמן ירידה היא מעט מעל המשקל של היום. קצב הירידה והקלוריות מחושבים מהקו הישר, לא מהמגמה.${(() => { const n = weightNow(); return n && n.span < 14 ? ' הקצב יתייצב אחרי שבועיים של שקילות.' : ''; })()}</p>
     </section>
 
     <section class="card">

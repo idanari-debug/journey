@@ -74,6 +74,18 @@ export function weightTrend(day = iso()) {
   const s = ewma(weights()).filter(p => p.x <= day);
   return s.length ? s[s.length - 1].y : null;
 }
+// Today's level without smoothing lag: Theil-Sen line (median of pairwise slopes) through the weigh-ins of the
+// last 14 days, read at the latest weigh-in. Needs 4 weigh-ins; otherwise null and the screen shows the trend only.
+// Same line journey_calc uses for the weekly rate (trend.now_est there runs to yesterday; here today counts too).
+export function weightNow(day = iso()) {
+  const pts = weights().filter(p => p.x <= day && daysBetween(p.x, day) <= 14);
+  if (pts.length < 4) return null;
+  const sl = [];
+  for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) sl.push((pts[j].y - pts[i].y) / daysBetween(pts[i].x, pts[j].x));
+  const med = (a) => { const b = [...a].sort((x, y) => x - y), m = b.length >> 1; return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
+  const slope = med(sl), end = pts[pts.length - 1].x;
+  return { value: med(pts.map(p => p.y - slope * daysBetween(end, p.x))), weekly: slope * 7, n: pts.length, span: daysBetween(pts[0].x, end), date: end };
+}
 export function trendSeries() {
   return ewma(weights()).map(p => ({ x: p.x, y: Math.round(p.y * 10) / 10 }));
 }
