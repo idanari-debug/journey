@@ -1,6 +1,6 @@
 // Journey — training log in your own words. Write what you did; the coach reads it and draws the conclusions
 // (volume, intensity, strength trend, burn). Walks and runs from Nike / Apple Health are recorded on their own.
-import { store, addWorkout, patchLog, moveWorkout } from './data.js';
+import { store, addWorkout, patchLog, moveWorkout, updateWorkout, deleteWorkout } from './data.js';
 import { esc, sheet, toast, fmtNum, iso, shiftDay } from './ui.js';
 
 const KINDS = [['strength', 'כוח'], ['walk', 'הליכה'], ['run', 'ריצה'], ['treadmill', 'הליכון'], ['other', 'אחר']];
@@ -30,7 +30,7 @@ export function openTraining(day, { onDone, activity = null, brief = null } = {}
   const lastStrength = [...store.workouts].reverse().find(w => w.kind === 'strength' && w.note);
   const s = sheet(`<h2>הוספת אימון</h2>
     ${night ? `<div class="night-day"><span>נרשם ליום <b data-dlabel>הקודם (${ddmm(day)})</b>, כי היום שלך נגמר ב-05:00</span><button class="link" data-flip>להעביר להיום</button></div>` : ''}
-    ${dayWk.length ? `<div class="trw-list">${dayWk.map(w => `<div class="trw-row"><span>${esc(KIND_HE[w.kind] || 'אימון')}${w.source === 'health' ? ' · אוטומטי' : ''}${w.distance_km ? ` · <span class="num">${fmtNum(w.distance_km, 1)}</span> ק״מ` : w.duration_min ? ` · <span class="num">${w.duration_min}</span> דק׳` : ''}</span><span class="trw-move"><button class="link" data-mv="${w.id}" data-to="${shiftDay(day, -1)}">ליום הקודם</button>${shiftDay(day, 1) <= realToday ? `<button class="link" data-mv="${w.id}" data-to="${shiftDay(day, 1)}">ליום הבא</button>` : ''}</span></div>`).join('')}</div>` : ''}
+    ${dayWk.length ? `<h4 class="trw-h">נרשם ביום הזה</h4><div class="trw-list">${dayWk.map(w => `<div class="trw-row"><span>${esc(KIND_HE[w.kind] || 'אימון')}${w.source === 'health' ? ' · אוטומטי' : ''}${w.distance_km ? ` · <span class="num">${fmtNum(w.distance_km, 1)}</span> ק״מ` : w.duration_min ? ` · <span class="num">${w.duration_min}</span> דק׳` : ''}</span><span class="trw-move">${w.source !== 'health' ? `<button class="link trw-ed" data-ed="${w.id}">עריכה</button>` : ''}<button class="link" data-mv="${w.id}" data-to="${shiftDay(day, -1)}">ליום הקודם</button>${shiftDay(day, 1) <= realToday ? `<button class="link" data-mv="${w.id}" data-to="${shiftDay(day, 1)}">ליום הבא</button>` : ''}</span></div>`).join('')}</div>` : ''}
     ${auto ? `<div class="auto-done"><b>✓ ${auto.kind === 'run' ? 'ריצה' : 'הליכה'} נרשמה אוטומטית</b><small>${esc(auto.note || '')}</small></div>` : ''}
     ${walk ? `<button class="walk-quick" data-walk><b>הליכה מאפליקציית הבריאות</b><span><span class="num">${fmtNum(activity.km, 1)}</span> ק״מ${activity.min ? ` · <span class="num">${activity.min}</span> דק׳` : ''}${activity.kcal ? ` · <span class="num">${activity.kcal}</span> קק״ל פעילות` : ''}</span><small>לחיצה אחת לרישום</small></button>` : ''}
     <div class="chips" data-kind>${KINDS.map(([v, l], i) => `<button class="chip ${i === 0 ? 'on' : ''}" data-v="${v}">${l}</button>`).join('')}</div>
@@ -57,6 +57,10 @@ export function openTraining(day, { onDone, activity = null, brief = null } = {}
     try { await moveWorkout(b.dataset.mv, b.dataset.to); s.close(); toast(`האימון הועבר ל-${ddmm(b.dataset.to)}`); onDone?.(); }
     catch { toast('לא הועבר, בדוק רשת', true); }
   });
+  s.el.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => {
+    const w = store.workouts.find(x => x.id === b.dataset.ed); if (!w) return;
+    s.close(); setTimeout(() => openWorkoutEdit(w, { onDone }), 280);
+  });
   const ta = s.el.querySelector('[data-text]');
   s.el.querySelectorAll('[data-kind] .chip').forEach(b => b.onclick = () => {
     kind = b.dataset.v; s.el.querySelectorAll('[data-kind] .chip').forEach(x => x.classList.toggle('on', x === b));
@@ -81,4 +85,50 @@ export function openTraining(day, { onDone, activity = null, brief = null } = {}
     try { await addWorkout({ day, kind: 'walk', duration_min: activity.min || null, distance_km: activity.km, active_kcal: activity.kcal || null, key_lifts: [], source: 'health', note: `${activity.km} ק״מ${activity.min ? ` · ${activity.min} דק׳` : ''}${activity.kcal ? ` · ${activity.kcal} קק״ל` : ''} (מאפליקציית הבריאות)` }); finish('אימון הליכה נרשם'); }
     catch { toast('לא נשמר, בדוק רשת', true); }
   });
+}
+
+// Edit (or delete) a workout he already logged. Only his own entries: Nike / Health workouts are rewritten by the
+// iPhone sync, so an edit there would be overwritten.
+export function openWorkoutEdit(w, { onDone } = {}) {
+  const s = sheet(`<h2>עריכת אימון</h2>
+    <p class="muted small">${ddmm(w.day)} · אפשר להשלים פרטים ששכחת או לתקן. המאמן יקרא את הגרסה המעודכנת בתדריך הבא.</p>
+    <div class="chips" data-kind>${KINDS.map(([v, l]) => `<button class="chip ${v === w.kind ? 'on' : ''}" data-v="${v}">${l}</button>`).join('')}</div>
+    <label class="fld"><span>מה עשית? במילים שלך</span>
+      <textarea class="ta big-ta" data-text rows="6" placeholder="${esc(HINT[w.kind] || HINT.strength)}">${esc(w.note || '')}</textarea></label>
+    <div class="inline-in"><span>משך</span><input class="num-in num" inputmode="numeric" data-dur placeholder="60" value="${w.duration_min ?? ''}"><span>דקות</span></div>
+    <h4>כמה קשה היה?</h4>
+    <div class="chips" data-feel>${FEEL.map((f, i) => `<button class="chip ${w.intensity === i + 1 ? 'on' : ''}" data-v="${i + 1}">${f}</button>`).join('')}</div>
+    <button class="btn" data-save>שמירת השינויים</button>
+    <button class="link danger-link" data-del>מחיקת האימון</button>`);
+  let kind = w.kind, feel = w.intensity ?? null, busy = false;
+  const ta = s.el.querySelector('[data-text]');
+  s.el.querySelectorAll('[data-kind] .chip').forEach(b => b.onclick = () => {
+    kind = b.dataset.v; s.el.querySelectorAll('[data-kind] .chip').forEach(x => x.classList.toggle('on', x === b));
+    ta.placeholder = HINT[kind];
+  });
+  s.el.querySelectorAll('[data-feel] .chip').forEach(b => b.onclick = () => {
+    feel = feel === Number(b.dataset.v) ? null : Number(b.dataset.v);
+    s.el.querySelectorAll('[data-feel] .chip').forEach(x => x.classList.toggle('on', Number(x.dataset.v) === feel));
+  });
+  const saveBtn = s.el.querySelector('[data-save]');
+  saveBtn.onclick = async () => {
+    if (busy) return;
+    const text = ta.value.trim();
+    const dur = Number(s.el.querySelector('[data-dur]').value);
+    if (!text && !(dur > 0)) { toast('צריך לפחות כמה מילים או משך', true); ta.focus(); return; }
+    busy = true; saveBtn.textContent = 'שומר…';
+    try {
+      await updateWorkout(w.id, { kind, note: text || null, duration_min: dur > 0 && dur < 600 ? Math.round(dur) : null, intensity: feel });
+      s.close(); toast('האימון עודכן'); onDone?.();
+    } catch { busy = false; saveBtn.textContent = 'שמירת השינויים'; toast('לא נשמר, בדוק רשת', true); }
+  };
+  // Two taps to delete, no browser dialog.
+  const del = s.el.querySelector('[data-del]');
+  del.onclick = async () => {
+    if (busy) return;
+    if (!del.classList.contains('armed')) { del.classList.add('armed'); del.textContent = 'לחיצה נוספת למחיקה סופית'; return; }
+    busy = true;
+    try { await deleteWorkout(w.id); s.close(); toast('האימון נמחק'); onDone?.(); }
+    catch { busy = false; toast('לא נמחק, בדוק רשת', true); }
+  };
 }
