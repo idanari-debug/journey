@@ -124,6 +124,22 @@ export async function addWorkout(w) {
   if (error) throw error;
   store.workouts.push(data); emit(); return data;
 }
+// Edit a workout he already logged. The coach's reading (insights, key_lifts) is cleared so the next briefing reads
+// the corrected text again instead of the old one.
+export async function updateWorkout(id, patch) {
+  const w = store.workouts.find(x => x.id === id); if (!w) throw new Error('missing');
+  const { data, error } = await sb.from('workouts').update({ ...patch, insights: null, key_lifts: [] }).eq('id', id).eq('user_id', store.userId).select().single();
+  if (error) throw error;
+  Object.assign(w, data); emit(); loadCalc(); return w;
+}
+export async function deleteWorkout(id) {
+  const w = store.workouts.find(x => x.id === id); if (!w) return;
+  const { error } = await sb.from('workouts').delete().eq('id', id).eq('user_id', store.userId);
+  if (error) throw error;
+  store.workouts = store.workouts.filter(x => x.id !== id);
+  if (!store.workouts.some(x => x.day === w.day)) patchLog(w.day, { trained: false });
+  emit(); loadCalc();
+}
 // Move a workout to another day (e.g. a night walk that belongs to the day before). moved_from keeps the day it was
 // recorded on, so the iPhone sync updates it where it now is instead of creating it again there.
 export async function moveWorkout(id, toDay) {
