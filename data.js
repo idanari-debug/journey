@@ -5,7 +5,7 @@ import { iso, shiftDay } from './ui.js';
 export const store = {
   calc: null,
   userId: null, settings: null, logs: [], measurements: [], meals: [], fixedMeals: [],
-  workouts: [], notes: [], briefings: [], photos: [], loaded: false
+  workouts: [], notes: [], briefings: [], photos: [], drafts: [], fixedWorkouts: [], loaded: false
 };
 const listeners = new Set();
 let lastSig = '';
@@ -15,7 +15,7 @@ const emit = () => listeners.forEach(fn => { try { fn(store); } catch (e) { cons
 export async function loadAll(userId) {
   store.userId = userId;
   const since = shiftDay(iso(), -120);
-  const [st, lg, ms, ml, fx, wk, nt, br, ph] = await Promise.all([
+  const [st, lg, ms, ml, fx, wk, nt, br, ph, dr, fw] = await Promise.all([
     sb.from('settings').select('*').maybeSingle(),
     sb.from('daily_logs').select('*').gte('day', since).order('day'),
     sb.from('measurements').select('*').order('measured_on'),
@@ -24,11 +24,14 @@ export async function loadAll(userId) {
     sb.from('workouts').select('*').gte('day', since).order('day'),
     sb.from('coach_notes').select('*').order('created_at', { ascending: false }).limit(30),
     sb.from('briefings').select('*').order('week_start', { ascending: false }).order('created_at', { ascending: false }).limit(8),
-    sb.from('progress_photos').select('*').order('taken_on', { ascending: false })
+    sb.from('progress_photos').select('*').order('taken_on', { ascending: false }),
+    sb.from('meal_drafts').select('*').order('day').order('created_at'),
+    sb.from('fixed_workouts').select('*').eq('active', true).order('sort').order('name')
   ]);
   const err = [st, lg, ms, ml, fx, wk, nt, br, ph].find(r => r.error);
   if (err) throw err.error;
-  const sig = JSON.stringify([st, lg, ms, ml, fx, wk, nt, br, ph].map(r => r.data));
+  // The two v43 tables never block the app: if they are missing or fail, the rest loads as before.
+  const sig = JSON.stringify([st, lg, ms, ml, fx, wk, nt, br, ph, dr, fw].map(r => r.data));
   if (store.loaded && sig === lastSig) return;
   lastSig = sig;
   store.settings = st.data || { goals: {}, targets: {} };
@@ -37,6 +40,7 @@ export async function loadAll(userId) {
   store.meals = ml.data.map(m => ({ ...m, kcal: num(m.kcal), protein: num(m.protein), carbs: num(m.carbs), fat: num(m.fat), fiber: num(m.fiber), veg_g: num(m.veg_g), kcal_low: num(m.kcal_low), kcal_high: num(m.kcal_high) }));
   store.fixedMeals = fx.data.map(m => ({ ...m, kcal: num(m.kcal), protein: num(m.protein), carbs: num(m.carbs), fat: num(m.fat), fiber: num(m.fiber), veg_g: num(m.veg_g) }));
   store.workouts = wk.data; store.notes = nt.data; store.briefings = br.data; store.photos = ph.data;
+  store.drafts = dr.error ? [] : dr.data; store.fixedWorkouts = fw.error ? [] : fw.data;
   loadCalc();
   store.loaded = true;
   emit();
@@ -167,5 +171,47 @@ export async function addPhotoRow(r) {
   const { data, error } = await sb.from('progress_photos').insert({ ...r, user_id: store.userId }).select().single();
   if (error) throw error;
   store.photos.unshift(data); emit(); return data;
+}
+// ---------- meals waiting for analysis (v43) ----------
+// When the meal station cannot run (his Claude quota is out), the meal is kept as a short description on its real day
+// and meal, and completed later: the analysed item lands on that day, and the draft is removed.
+export const draftsFor = (day) => store.drafts.filter(d => d.day === day);
+export async function addDraft(d) {
+  const { data, error } = await sb.from('meal_drafts').insert({ ...d, user_id: store.userId }).select().single();
+  if (error) throw error;
+  store.drafts.push(data); store.drafts.sort((a, b) => a.day.localeCompare(b.day) || a.created_at.localeCompare(b.created_at));
+  // A day with a meal still waiting is not complete. It is marked partial (so the cloud engine and the coach skip it,
+  // the same as the app) until the draft is done; then the "רשמת הכול?" question opens again for that day.
+  if (logFor(d.day)?.day_complete !== false) patchLog(d.day, { day_complete: false });
+  emit(); return data;
+}
+export async function deleteDraft(id) {
+  const { error } = await sb.from('meal_drafts').delete().eq('id', id).eq('user_id', store.userId);
+  if (error) throw error;
+  const d = store.drafts.find(x => x.id === id);
+  store.drafts = store.drafts.filter(x => x.id !== id);
+  if (d && !store.drafts.some(x => x.day === d.day) && logFor(d.day)?.day_complete === false) patchLog(d.day, { day_complete: null });
+  emit();
+}
+
+// ---------- fixed workouts (v43): a saved routine he can log in one tap and fine-tune each time ----------
+const cleanParts = (parts) => (Array.isArray(parts) ? parts : []).map(p => ({ n: String(p?.n || '').trim().slice(0, 60), d: String(p?.d || '').trim().slice(0, 80) })).filter(p => p.n).slice(0, 30);
+export async function addFixedWorkout(w) {
+  const sort = Math.max(0, ...store.fixedWorkouts.map(x => Number(x.sort) || 0)) + 1;
+  const { data, error } = await sb.from('fixed_workouts').insert({ ...w, parts: cleanParts(w.parts), sort, user_id: store.userId }).select().single();
+  if (error) throw error;
+  store.fixedWorkouts.push(data); emit(); return data;
+}
+export async function updateFixedWorkout(id, patch) {
+  const body = { ...patch }; if ('parts' in body) body.parts = cleanParts(body.parts);
+  const { data, error } = await sb.from('fixed_workouts').update(body).eq('id', id).eq('user_id', store.userId).select().single();
+  if (error) throw error;
+  const f = store.fixedWorkouts.find(x => x.id === id); if (f) Object.assign(f, data);
+  emit(); return data;
+}
+export async function removeFixedWorkout(id) {
+  const { error } = await sb.from('fixed_workouts').update({ active: false }).eq('id', id).eq('user_id', store.userId);
+  if (error) throw error;
+  store.fixedWorkouts = store.fixedWorkouts.filter(x => x.id !== id); emit();
 }
 export { sb };

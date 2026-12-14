@@ -1,6 +1,6 @@
 // Journey — the evening card (from 18:30, before dinner) and the end-of-day question "רשמת הכול?".
 // All numbers are computed by the engine; nothing here is AI.
-import { logFor, mealsFor, patchLog } from './data.js';
+import { logFor, mealsFor, patchLog, draftsFor } from './data.js';
 import { eveningPlan } from './engine.js';
 import { esc, iso, shiftDay, fmtNum, toast } from './ui.js';
 
@@ -11,7 +11,7 @@ const nowMin = () => { const d = new Date(); return d.getHours() * 60 + d.getMin
 function closeTarget(day) {
   const today = iso(), m = nowMin();
   if (day === today) return m >= 21 * 60 ? today : null;
-  return (mealsFor(day).length || logFor(day)) ? day : null;
+  return (mealsFor(day).length || logFor(day) || draftsFor(day).length) ? day : null;
 }
 // Yesterday stays open for the whole next day (until midnight), with or without meals logged,
 // because some days there is no time to log everything before midnight.
@@ -23,6 +23,11 @@ function yesterdayOpen() {
 function closeHtml(target, day) {
   const l = logFor(target) || {}, n = mealsFor(target).length, isToday = target === iso();
   const label = isToday ? 'היום' : target === shiftDay(iso(), -1) && day === iso() ? 'אתמול' : 'ביום הזה';
+  const waiting = draftsFor(target).length;
+  if (waiting) {
+    return `<div class="close-q" data-close-day="${target}"><h3>${label === 'היום' ? 'היום' : label === 'אתמול' ? 'אתמול' : 'היום הזה'} עוד לא שלם</h3>
+      <p class="close-wait small"><b class="num">${waiting}</b> ${waiting === 1 ? 'ארוחה ממתינה' : 'ארוחות ממתינות'} להשלמה. בינתיים היום נשמר כחלקי, כדי שהחישוב לא יתבסס על יום חסר. אחרי ההשלמה אפשר לסגור כיום מלא.</p></div>`;
+  }
   if (l.day_complete === true || l.day_complete === false) {
     return `<div class="close-done ${l.day_complete ? 'ok' : ''}"><span>${l.day_complete ? '✓ יום מלא · נכנס לכיול' : 'יום חלקי · לא נכנס לכיול, וזה בסדר'}</span><button class="link" data-close-reset="${target}">שינוי</button></div>`;
   }
