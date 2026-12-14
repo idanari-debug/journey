@@ -1,7 +1,7 @@
 // Journey — food: items grouped into meals (breakfast, lunch, dinner, snacks).
 // A meal can hold several items: two plates photographed apart, a protein shake added later, a fixed item.
-import { store, addMeal, deleteMeal, addFixedMeal, updateMeal, updateFixedMeal, removeFixedMeal, sb } from './data.js';
-import { esc, iso, fmtNum, sheet, toast, hourNow, reduced, glide, edgeScroll, pointAt } from './ui.js';
+import { store, addMeal, deleteMeal, addFixedMeal, updateMeal, updateFixedMeal, removeFixedMeal, sb, addDraft, deleteDraft, draftsFor, logFor } from './data.js';
+import { esc, iso, shiftDay, fmtDay, fmtNum, sheet, toast, hourNow, reduced, glide, edgeScroll, pointAt } from './ui.js';
 
 export const STATION_URL = 'https://claude.ai/artifact/5FUPfTohNMTnUkYxhyJShq';
 export const SLOTS = [['breakfast', 'בוקר'], ['lunch', 'צהריים'], ['dinner', 'ערב'], ['snack', 'נשנושים ותוספות']];
@@ -11,7 +11,14 @@ const SRC = { photo: 'צילום', fixed: 'קבוע', manual: 'הערכה', barc
 
 export const slotNow = () => { const h = hourNow(); return h < 11 ? 'breakfast' : h < 16 ? 'lunch' : 'dinner'; };
 export const slotOf = (m) => m.slot || (() => { const h = new Date(m.eaten_at).getHours(); return h < 11 ? 'breakfast' : h < 16 ? 'lunch' : 'dinner'; })();
-const whenFor = (day) => day === iso() ? new Date().toISOString() : new Date(day + 'T13:00:00').toISOString();
+// The time a meal is saved at. Today: now. Another day: a typical time for that meal, so the day and the meal are right
+// however late it is logged (days later, after the Claude quota comes back).
+const SLOT_TIME = { breakfast: '09:00', lunch: '13:30', dinner: '19:30', snack: '16:30' };
+const whenFor = (day, slot) => day === iso() ? new Date().toISOString() : new Date(`${day}T${SLOT_TIME[slot] || '13:00'}:00`).toISOString();
+// Keep the clock time, change the date (moving a meal to another day).
+const onDay = (at, day) => { const t = new Date(at); const d = new Date(day + 'T12:00:00'); d.setHours(t.getHours(), t.getMinutes(), 0, 0); return d.toISOString(); };
+const dayName = (d) => { const f = fmtDay(d); return f === 'היום' || f === 'אתמול' ? f : (d === shiftDay(iso(), -2) ? 'שלשום' : f); };
+const ddmm = (d) => d.slice(8, 10) + '.' + d.slice(5, 7);
 const timeOf = (m) => new Date(m.eaten_at).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
 const titleOf = (m) => m.note || (Array.isArray(m.items) && m.items.length ? m.items.map(i => i.n || i.name).filter(Boolean).slice(0, 3).join(', ') : 'פריט');
 
@@ -32,12 +39,22 @@ export function mealRow(m) {
 }
 
 // The day's food, grouped by meal, with a "+" on every meal.
+const ICON_WAIT = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>';
+export function draftRow(d) {
+  return `<div class="meal-row draft-row" data-draft-row="${esc(d.id)}">
+    <span class="dr-ic" aria-hidden="true">${ICON_WAIT}</span>
+    <button class="mr-main" data-draft="${esc(d.id)}">
+      <span class="meal-name">${esc(d.note)}<small>ממתין לניתוח · לחיצה להשלמה</small></span>
+      <span class="dr-go">השלמה</span></button>
+    <button class="ic-btn danger" data-del-draft="${esc(d.id)}" aria-label="מחיקה">${ICON_TRASH}</button></div>`;
+}
 export function mealsHtml(day, items) {
-  const groups = SLOTS.map(([k, name]) => ({ k, name, list: items.filter(m => slotOf(m) === k) }));
-  return groups.map(g => `<div class="meal-group ${g.list.length ? '' : 'is-empty'}" data-drop="${g.k}">
+  const drafts = draftsFor(day);
+  const groups = SLOTS.map(([k, name]) => ({ k, name, list: items.filter(m => slotOf(m) === k), wait: drafts.filter(d => d.slot === k) }));
+  return groups.map(g => `<div class="meal-group ${g.list.length || g.wait.length ? '' : 'is-empty'}" data-drop="${g.k}">
       <div class="mg-h"><b>${g.name}</b>${g.list.length ? `<span class="muted small"><span class="num">${fmtNum(g.list.reduce((s, m) => s + (m.kcal || 0), 0))}</span> קק״ל · <span class="num">${fmtNum(g.list.reduce((s, m) => s + (m.protein || 0), 0))}</span> ג׳ חלבון</span>` : ''}
         <button class="mg-add" data-add-slot="${g.k}" aria-label="הוספת פריט ל${g.name}">+ פריט</button></div>
-      ${g.list.map(mealRow).join('')}</div>`).join('');
+      ${g.list.map(mealRow).join('')}${g.wait.map(draftRow).join('')}</div>`).join('');
 }
 
 document.addEventListener('click', (e) => {
@@ -45,7 +62,10 @@ document.addEventListener('click', (e) => {
   const find = (id) => store.meals.find(x => x.id === id);
   if (ed) { const m = find(ed.dataset.editMeal); if (m) editItem(m, 'meal'); return; }
   if (dl) { const m = find(dl.dataset.delMeal); if (m) confirmDelete(titleOf(m), async () => { await deleteMeal(m.id); }); return; }
-  if (b) { const m = find(b.dataset.meal); if (m) openMealDetail(m); }
+  if (b) { const m = find(b.dataset.meal); if (m) openMealDetail(m); return; }
+  const dr = e.target.closest('[data-draft]'), dd = e.target.closest('[data-del-draft]');
+  if (dr) { const d = store.drafts.find(x => x.id === dr.dataset.draft); if (d) openDraft(d); return; }
+  if (dd) { const d = store.drafts.find(x => x.id === dd.dataset.delDraft); if (d) confirmDelete(d.note, async () => { await deleteDraft(d.id); }); }
 });
 
 // Drag a meal by its grip onto another meal of the day (e.g. dinner → lunch). Saved on release.
@@ -118,7 +138,8 @@ function editItem(m, kind) {
       <label class="fld"><span>פחמימה</span><input class="num-in num" inputmode="decimal" data-c value="${esc(m.carbs ?? '')}"></label>
       <label class="fld"><span>שומן</span><input class="num-in num" inputmode="decimal" data-f value="${esc(m.fat ?? '')}"></label>
     </div>
-    ${kind === 'meal' ? `<h4>שייך ל</h4><div class="seg small" data-move>${SLOTS.map(([k, n]) => `<button data-v="${k}" class="${slotOf(m) === k ? 'on' : ''}">${n.split(' ')[0]}</button>`).join('')}</div>` : ''}
+    ${kind === 'meal' ? `<h4>שייך ל</h4><div class="seg small" data-move>${SLOTS.map(([k, n]) => `<button data-v="${k}" class="${slotOf(m) === k ? 'on' : ''}">${n.split(' ')[0]}</button>`).join('')}</div>
+      <label class="time-f day-f"><span>יום</span><input type="date" data-meal-day value="${esc(iso(new Date(m.eaten_at)))}" max="${iso()}" min="${shiftDay(iso(), -119)}"></label>` : ''}
     <button class="btn" data-save>שמירה</button>`);
   let slot = kind === 'meal' ? slotOf(m) : null;
   s.el.querySelectorAll('[data-move] button').forEach(b => b.onclick = () => { slot = b.dataset.v; s.el.querySelectorAll('[data-move] button').forEach(x => x.classList.toggle('on', x === b)); });
@@ -132,9 +153,12 @@ function editItem(m, kind) {
       if (kind === 'meal') {
         // Values typed by hand: keep the range consistent with the new number.
         if (kcal !== m.kcal) { patch.kcal_low = Math.round(kcal * 0.9); patch.kcal_high = Math.round(kcal * 1.1); }
+        const nd = s.el.querySelector('[data-meal-day]')?.value, od = iso(new Date(m.eaten_at));
+        if (nd && nd !== od) { if (nd > iso()) { toast('אי אפשר להעביר ליום שעוד לא הגיע', true); return; } patch.eaten_at = onDay(m.eaten_at, nd); }
         await updateMeal(m.id, { ...patch, note: nm || null, slot });
+        if (patch.eaten_at) toast(`נשמר ועבר ל${dayName(nd)}`);
       } else await updateFixedMeal(m.id, { ...patch, name: nm || m.name });
-      s.close(); toast('נשמר');
+      s.close(); if (!patch.eaten_at) toast('נשמר');
     } catch { toast('לא נשמר, בדוק רשת', true); }
   };
 }
@@ -209,8 +233,13 @@ const PASTE_UI = (attr) => `<div class="paste2">
 // When you go to the station, the app remembers where the item belongs and offers the paste on return.
 const PENDING = 'journey.pending';
 const setPending = (v) => { try { v ? localStorage.setItem(PENDING, JSON.stringify(v)) : localStorage.removeItem(PENDING); } catch {} };
-const getPending = () => { try { const v = JSON.parse(localStorage.getItem(PENDING) || 'null'); return v && Date.now() - v.t < 2 * 3600e3 ? v : null; } catch { return null; } };
-export function checkPendingPaste() { const p = getPending(); if (p && !document.querySelector('.sheet-back')) openMeals(p.day, p.slot, { returning: true }); }
+// Kept for 36 hours (a draft: 14 days), because the analysis may finish long after leaving, when the quota is back.
+const getPending = () => { try { const v = JSON.parse(localStorage.getItem(PENDING) || 'null'); return v && Date.now() - v.t < (v.draft ? 14 * 24 : 36) * 3600e3 ? v : null; } catch { return null; } };
+export function checkPendingPaste() {
+  const p = getPending(); if (!p || document.querySelector('.sheet-back')) return;
+  if (p.draft && !store.drafts.some(d => d.id === p.draft)) { setPending(null); return; }
+  openMeals(p.day, p.slot, { returning: true, draft: p.draft || null });
+}
 
 // Fixed items, the ones he uses most first.
 const byUse = (list) => {
@@ -218,13 +247,28 @@ const byUse = (list) => {
   return list.slice().sort((a, b) => (n[b.id] || 0) - (n[a.id] || 0) || String(a.name).localeCompare(String(b.name), 'he'));
 };
 
-export function openMeals(day = iso(), slot = null, { returning = false } = {}) {
+// Which day an item goes to: today, yesterday, the day before, or any date back (up to the 120 days the app loads).
+const dayPicker = (day) => {
+  const t = iso(), quick = [[t, 'היום'], [shiftDay(t, -1), 'אתמול'], [shiftDay(t, -2), 'שלשום']];
+  const other = !quick.some(([d]) => d === day);
+  return `<div class="day-pick" data-daypick>
+    ${quick.map(([d, n]) => `<button class="chip ${d === day ? 'on' : ''}" data-d="${d}">${n}</button>`).join('')}
+    <label class="chip dp-other ${other ? 'on' : ''}"><span data-dp-label>${other ? ddmm(day) : 'תאריך אחר'}</span><input type="date" data-dp max="${t}" min="${shiftDay(t, -119)}" value="${day}" aria-label="תאריך אחר"></label>
+  </div>`;
+};
+const titleFor = (slot, day) => `הוספת פריט ל${SLOT_NAME[slot].split(' ')[0]}${day === iso() ? '' : ` · ${dayName(day)}${day < shiftDay(iso(), -2) ? '' : ` ${ddmm(day)}`}`}`;
+
+export function openMeals(day = iso(), slot = null, { returning = false, draft = null } = {}) {
   slot = slot || (day === iso() ? slotNow() : 'lunch');
   const fixed = store.fixedMeals;
-  const s = sheet(`<h2 data-title>הוספת פריט ל${SLOT_NAME[slot].split(' ')[0]}</h2>
+  const D = draft ? store.drafts.find(x => x.id === draft) : null;
+  const s = sheet(`<h2 data-title>${titleFor(slot, day)}</h2>
+    ${returning || D ? '' : dayPicker(day)}
+    ${D && !returning ? `<blockquote class="draft-note">${esc(D.note)}</blockquote>` : ''}
     <div class="seg small" data-slot>${SLOTS.map(([k, n]) => `<button data-v="${k}" class="${k === slot ? 'on' : ''}">${n.split(' ')[0]}</button>`).join('')}</div>
     ${returning ? `<div class="return-box">
       <b>חזרת מהתחנה. נשאר צעד אחד:</b>
+      <p class="muted small rb-where">נכנס ל<b>${SLOT_NAME[slot].split(' ')[0]}</b> של <b>${dayName(day)} ${ddmm(day)}</b>${D ? ` · משלים את "${esc(D.note.slice(0, 40))}"` : ''}</p>
       ${PASTE_UI('data-code-ret')}
       <button class="link" data-cancel>לא עכשיו</button></div>` : ''}
     <div class="meal-paths ${returning ? 'hidden' : ''}">
@@ -237,6 +281,15 @@ export function openMeals(day = iso(), slot = null, { returning = false } = {}) 
       <button class="path" data-paste>
         <span class="path-ic"><svg viewBox="0 0 24 24"><rect x="6" y="4" width="12" height="16" rx="2"/><path d="M9 4h6v3H9z"/></svg></span>
         <span><b>הדבקה מהתחנה</b><small>אם כבר העתקת תוצאה</small></span></button>
+${D ? '' : `      <button class="path later" data-later>
+        <span class="path-ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></span>
+        <span><b>אין עכשיו ניתוח · לשמור ולהשלים אחר כך</b><small>כשהמכסה של קלוד נגמרה: כותבים בקצרה מה אכלת, והארוחה נשמרת ביום ובארוחה האמיתיים עד שמשלימים</small></span></button>`}
+    </div>
+    <div class="later-box hidden" data-laterbox>
+      <label class="fld"><span>מה אכלת? כמה מילים, כמו שתכתוב אחר כך בתחנה</span>
+        <textarea class="ta" rows="3" data-later-t maxlength="400" placeholder="למשל: 2 פרוסות לחם מלא, 3 ביצים מקושקשות, סלט ירקות קטן עם כף שמן זית"></textarea></label>
+      <p class="muted small">אם צילמת, התמונה נשארת בגלריה של הטלפון, ובתחנה בוחרים אותה משם. עד ההשלמה היום הזה לא נסגר כשלם, כדי שהחישוב לא יתבסס על יום חסר.</p>
+      <div class="btn-row"><button class="btn" data-later-save>שמירה להשלמה</button><button class="btn ghost" data-later-x>ביטול</button></div>
     </div>
     <div class="paste-box hidden" data-pastebox>${PASTE_UI('data-code')}</div>
     ${fixed.length ? `<div class="fx-head mt"><h4>פריטים קבועים <span class="muted small num">${fixed.length}</span></h4><button class="link small-link" data-manage>עריכה</button></div>
@@ -251,11 +304,26 @@ export function openMeals(day = iso(), slot = null, { returning = false } = {}) 
       <div class="inline-in"><input class="num-in num" inputmode="numeric" data-qk placeholder="קק״ל"><input class="num-in num" inputmode="numeric" data-qp placeholder="חלבון"></div>
       <button class="btn ghost" data-quick>הוספה</button></details>`, { onClose: () => {} });
 
-  s.el.querySelectorAll('[data-slot] button').forEach(b => b.onclick = () => { slot = b.dataset.v; s.el.querySelectorAll('[data-slot] button').forEach(x => x.classList.toggle('on', x === b)); s.el.querySelector('[data-title]').textContent = `הוספת פריט ל${SLOT_NAME[slot].split(' ')[0]}`; });
+  const retitle = () => { s.el.querySelector('[data-title]').textContent = titleFor(slot, day); };
+  s.el.querySelectorAll('[data-slot] button').forEach(b => b.onclick = () => { slot = b.dataset.v; s.el.querySelectorAll('[data-slot] button').forEach(x => x.classList.toggle('on', x === b)); retitle(); });
+  // Day picker: a quick chip, or a date (the date field sits on the "תאריך אחר" chip).
+  const dp = s.el.querySelector('[data-daypick]');
+  const setDay = (d) => {
+    if (!d || d > iso()) { toast('אפשר לרשום רק עד היום', true); return; }
+    day = d; retitle();
+    dp.querySelectorAll('[data-d]').forEach(x => x.classList.toggle('on', x.dataset.d === d));
+    const other = !dp.querySelector(`[data-d="${d}"]`);
+    dp.querySelector('.dp-other').classList.toggle('on', other);
+    dp.querySelector('[data-dp-label]').textContent = other ? ddmm(d) : 'תאריך אחר';
+  };
+  dp?.querySelectorAll('[data-d]').forEach(b => b.onclick = () => setDay(b.dataset.d));
+  dp?.querySelector('[data-dp]').addEventListener('change', (e) => setDay(e.target.value));
   const add = async (meal, msg) => {
     try {
-      const saved = await addMeal({ eaten_at: whenFor(day), slot, ...meal });
-      setPending(null); s.close();
+      const saved = await addMeal({ eaten_at: whenFor(day, slot), slot, ...meal });
+      setPending(null);
+      if (D) { try { await deleteDraft(D.id); } catch {} }
+      s.close();
       setTimeout(() => afterAdd(day, slot, saved, meal.source !== 'fixed'), 300);
     } catch (e) { console.error('meal save', e); toast(navigator.onLine === false ? 'לא נשמר: אין רשת' : 'לא נשמר. הפריט לא נכנס, אפשר לנסות שוב', true); }
   };
@@ -271,7 +339,18 @@ export function openMeals(day = iso(), slot = null, { returning = false } = {}) 
     try { const t = await navigator.clipboard.readText(); if (parse(t)) { fromCode(t); return; } } catch {}
     s.el.querySelector('[data-pastebox]').classList.remove('hidden'); s.el.querySelector('[data-code]').focus();
   };
-  s.el.querySelectorAll('[data-station]').forEach(a => a.onclick = () => setPending({ day, slot, t: Date.now() }));
+  s.el.querySelectorAll('[data-station]').forEach(a => a.onclick = () => setPending({ day, slot, draft: D?.id || null, t: Date.now() }));
+  // Save for later (no analysis available now): a short description on the real day and meal.
+  const lb = s.el.querySelector('[data-laterbox]');
+  s.el.querySelector('[data-later]')?.addEventListener('click', () => { s.el.querySelector('.meal-paths').classList.add('hidden'); lb.classList.remove('hidden'); lb.querySelector('textarea').focus(); });
+  s.el.querySelector('[data-later-x]')?.addEventListener('click', () => { lb.classList.add('hidden'); s.el.querySelector('.meal-paths').classList.remove('hidden'); });
+  s.el.querySelector('[data-later-save]')?.addEventListener('click', async (e) => {
+    const note = lb.querySelector('textarea').value.trim().replace(/[\u0000-\u001f<>]/g, ' ').slice(0, 400);
+    if (note.length < 2) { toast('כמה מילים על מה שאכלת', true); return; }
+    e.target.disabled = true;
+    try { await addDraft({ day, slot, note }); s.close(); toast(`נשמר ל${SLOT_NAME[slot].split(' ')[0]} של ${dayName(day)}. משלימים כשהתחנה זמינה`); }
+    catch { e.target.disabled = false; toast('לא נשמר, בדוק רשת', true); }
+  });
   s.el.querySelector('[data-paste]').onclick = tryClipboard;
   s.el.querySelectorAll('[data-paste-now]').forEach(b => b.onclick = async () => {
     try { const t = await navigator.clipboard.readText(); if (parse(t)) { fromCode(t); return; } if (t) { toast('בלוח יש משהו אחר. חוזרים לתחנה ולוחצים "העתק לג׳רני"', true); return; } } catch {}
@@ -318,4 +397,40 @@ function afterAdd(day, slot, m, canFix) {
     try { await addFixedMeal({ name: nm, kcal: m.kcal, protein: m.protein, carbs: m.carbs, fat: m.fat, items: Array.isArray(m.items) ? m.items : [] }); toast(`"${nm}" נשמר כפריט קבוע`); s.el.querySelector('.fix-box').remove(); }
     catch { toast('לא נשמר', true); }
   });
+}
+
+// ---------- completing a meal that waited for analysis ----------
+// The description is copied, the station opens in "במילים", and the result pasted back lands on the draft's own day
+// and meal. A fixed item or a hand estimate can complete it too. The draft is removed once the item is saved.
+export function openDraft(d) {
+  const s = sheet(`<h2>השלמת ארוחה</h2>
+    <p class="muted small">${esc(SLOT_NAME[d.slot] || '')} · ${esc(dayName(d.day))} ${ddmm(d.day)}</p>
+    <blockquote class="draft-note">${esc(d.note)}</blockquote>
+    <div class="meal-paths">
+      <a class="path main" href="${STATION_URL}#text" target="_blank" rel="noopener" data-go="text">
+        <span class="path-ic"><svg viewBox="0 0 24 24"><path d="M5 19h14M7 15l9-9 3 3-9 9H7z"/></svg></span>
+        <span><b>ניתוח במילים</b><small>התיאור מועתק, ובתחנה מדביקים אותו במצב "במילים"</small></span></a>
+      <a class="path" href="${STATION_URL}" target="_blank" rel="noopener" data-go="photo">
+        <span class="path-ic"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></span>
+        <span><b>ניתוח מתמונה בגלריה</b><small>אם צילמת, בוחרים את התמונה מהגלריה בתחנה</small></span></a>
+      <button class="path" data-here>
+        <span class="path-ic"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>
+        <span><b>הדבקה, פריט קבוע או הערכה ידנית</b><small>נכנס ישר לארוחה הזו</small></span></button>
+    </div>`);
+  s.el.querySelectorAll('[data-go]').forEach(a => a.onclick = () => {
+    setPending({ day: d.day, slot: d.slot, draft: d.id, t: Date.now() });
+    if (a.dataset.go === 'text') { try { navigator.clipboard.writeText(d.note); toast('התיאור הועתק'); } catch {} }
+  });
+  s.el.querySelector('[data-here]').onclick = () => { s.close(); setTimeout(() => openMeals(d.day, d.slot, { draft: d.id }), 280); };
+}
+
+// All meals still waiting, from any day: a slim card at the top of the today screen until they are done.
+export function waitingHtml() {
+  const list = store.drafts.slice().sort((a, b) => a.day.localeCompare(b.day));
+  if (!list.length) return '';
+  return `<section class="card waiting">
+    <div class="card-h"><h2>ממתינות להשלמה</h2><span class="muted small"><span class="num">${list.length}</span> ${list.length === 1 ? 'ארוחה' : 'ארוחות'}</span></div>
+    ${list.map(d => `<button class="wait-row" data-draft="${esc(d.id)}"><span class="wr-day">${esc(dayName(d.day))}<small>${esc((SLOT_NAME[d.slot] || '').split(' ')[0])}</small></span><span class="wr-note">${esc(d.note)}</span><span class="dr-go">השלמה</span></button>`).join('')}
+    <p class="muted small">כל ארוחה נכנסת ליום ולארוחה שבהם נשמרה, גם אם משלימים אחרי כמה ימים.</p>
+  </section>`;
 }

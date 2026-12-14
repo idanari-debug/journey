@@ -290,6 +290,7 @@ export function strength() {
 export function isCompleteDay(day) {
   const l = logFor(day);
   if (l?.day_complete === false) return false;
+  if ((store.drafts || []).some(d => d.day === day)) return false; // a meal still waiting for analysis: the day is not whole yet
   if (l?.day_complete === true) return mealsFor(day).length > 0;
   return mealsFor(day).length >= 3;
 }
@@ -368,6 +369,39 @@ export function mealStructure(day) {
   }
   let a = 0, w = 0; for (const [k, x] of Object.entries(parts)) { a += STRUCT_W[k] * x.s; w += STRUCT_W[k]; }
   return { s: w ? a / w : 0, parts };
+}
+// Plate composition ("הרכב הצלחת"): share of calories from protein, carbs and fat, against the targets he already has.
+// Same rules as mealStructure: a share is shown only when meals carrying that macro cover 60% of the day's calories.
+//  protein – target band = protein target in grams ×4 over the calorie band (low: protein_lo/kcal_hi, high: protein_hi/kcal_lo)
+//  fat     – full up to 35% of calories, no floor (his decision), off at 45%
+//  carbs   – what is left; no target of its own, shown so the bar adds up
+// Over several days (the week view) the shares are calorie-weighted, i.e. totals over totals.
+export const FAT_OK = 35, FAT_OFF = 45;
+export function macroTargets() {
+  const t = targets();
+  return { p_lo: Math.round(t.protein_lo * 4 / t.kcal_hi * 100), p_hi: Math.round(t.protein_hi * 4 / t.kcal_lo * 100), fat_ok: FAT_OK, fat_off: FAT_OFF, veg: 400 };
+}
+export function macroMix(days) {
+  const list = (Array.isArray(days) ? days : [days]).flatMap(d => mealsFor(d));
+  if (!list.length) return null;
+  const kc = (m) => Number(m.kcal) || 0, total = list.reduce((s, m) => s + kc(m), 0);
+  if (!(total > 0)) return null;
+  const share = (key, f) => {
+    const w = list.filter(m => m[key] != null), k = w.reduce((s, m) => s + kc(m), 0);
+    if (k / total < 0.6 || !(k > 0)) return null;
+    return Math.round(w.reduce((s, m) => s + Number(m[key]) * f, 0) / k * 100);
+  };
+  const p = share('protein', 4), f = share('fat', 9), c = share('carbs', 4) ?? (p != null && f != null ? Math.max(0, 100 - p - f) : null);
+  const T = macroTargets();
+  const withVeg = list.filter(m => m.veg_g != null), vk = withVeg.reduce((s, m) => s + kc(m), 0);
+  const nDays = Array.isArray(days) ? new Set(list.map(m => iso(new Date(m.eaten_at)))).size || 1 : 1;
+  const veg = vk / total >= 0.6 ? Math.round(withVeg.reduce((s, m) => s + Number(m.veg_g), 0) / nDays) : null;
+  const pState = p == null ? null : p >= T.p_lo ? 'ok' : p >= T.p_lo - 4 ? 'near' : 'low';
+  const fState = f == null ? null : f <= FAT_OK ? 'ok' : f < FAT_OFF ? 'near' : 'high';
+  // The bar is drawn from the three shares, normalised so it always fills exactly (macro sums can drift a few %).
+  const sum = (p || 0) + (c || 0) + (f || 0);
+  const bar = sum > 0 && p != null && f != null ? { p: (p / sum) * 100, c: ((c || 0) / sum) * 100, f: (f / sum) * 100 } : null;
+  return { p, c, f, veg, pState, fState, bar, T, kcal: Math.round(total / nDays), days: nDays };
 }
 const WATER_FROM = '2026-12-01'; // first full day of water tracking; before it, no water data is "missing", not zero
 const r1 = (n) => Math.round(n * 10) / 10;

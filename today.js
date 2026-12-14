@@ -2,12 +2,13 @@
 import { store, patchLog, logFor, mealsFor, addNote, addWorkout } from './data.js';
 import { journeyIndex, daySupplies, weighWeek, goals, targets, sleepHours, lastMeasureDate, REGIONS, isCompleteDay, weekStart } from './engine.js';
 import { esc, iso, shiftDay, daysBetween, fmtDay, fmtNum, hourNow, sheet, toast, reduced, savedOrder, bindOrderButton, ICON_ORDER } from './ui.js';
-import { openMeals, mealsHtml, slotOf } from './meals.js';
+import { openMeals, mealsHtml, slotOf, waitingHtml } from './meals.js';
 import { openMeasure } from './measure.js';
 import { openTraining } from './training.js';
 import { eveningHtml, bindEvening } from './evening.js';
 import { pushState, enablePush } from './push.js';
 import { summaryHtml, weekRowHtml, bindDaily } from './daily.js';
+import { mixStrip } from './mix.js';
 
 let day = iso();
 
@@ -38,7 +39,7 @@ export function renderToday(view, { go }) {
   view.innerHTML = `
     <header class="top">
       <div>
-        <div class="eyebrow">${esc(new Intl.DateTimeFormat('he-IL', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(day + 'T12:00:00')))}</div>
+        <button class="eyebrow eb-btn" data-days aria-label="ימים אחורה: לבחור יום"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5.5" width="16" height="14" rx="2.5"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/></svg>${esc(new Intl.DateTimeFormat('he-IL', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(day + 'T12:00:00')))}<span class="eb-car" aria-hidden="true">▾</span></button>
         <h1 class="screen-title">${day === today ? greeting() : esc(fmtDay(day))}</h1>
       </div>
       <div class="top-actions">
@@ -57,6 +58,8 @@ export function renderToday(view, { go }) {
       <svg class="ss-go" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg>
     </button>
 
+    ${day === today ? waitingHtml() : ''}
+
     ${top}
 
     ${sumHtml(day, today)}
@@ -74,6 +77,7 @@ export function renderToday(view, { go }) {
 
     <section class="card">
       <div class="card-h"><h2>מה אכלת ${day === today ? 'היום' : ''}</h2>${meals.length ? `<span class="muted small"><span class="num">${fmtNum(S.kcal.v)}</span> קק״ל · <span class="num">${fmtNum(S.protein.v)}</span> ג׳ חלבון</span>` : ''}</div>
+      ${mixStrip(day)}
       ${mealsHtml(day, meals)}
       <p class="muted small target-line">יעד: <span class="num">${targets().kcal_lo}–${targets().kcal_hi}</span> קק״ל · <span class="num">${targets().protein_lo}</span>+ ג׳ חלבון</p>
     </section>
@@ -89,6 +93,7 @@ export function renderToday(view, { go }) {
   view.querySelector('[data-prev]').onclick = () => { day = shiftDay(day, -1); renderToday(view, { go }); dayIn(16); };
   view.querySelector('[data-next]').onclick = () => { if (day < today) { day = shiftDay(day, 1); renderToday(view, { go }); dayIn(-16); } };
   view.querySelector('[data-settings]').onclick = () => go('settings');
+  view.querySelector('[data-days]').onclick = () => openDays((d) => { const back = d < day; day = d; renderToday(view, { go }); window.scrollTo(0, 0); dayIn(back ? 16 : -16); });
   view.querySelector('[data-hero]').onclick = () => go('journey');
   view.querySelectorAll('[data-add-slot]').forEach(b => b.onclick = () => openMeals(day, b.dataset.addSlot));
   view.querySelectorAll('[data-note]').forEach(b => b.onclick = openNote);
@@ -435,4 +440,24 @@ function openWater() {
   bottle.addEventListener('pointerup', end); bottle.addEventListener('pointercancel', end);
   s.el.querySelectorAll('[data-add]').forEach(b => b.onclick = () => { v = Math.max(0, Math.min(MAX, v + Number(b.dataset.add))); show(); });
   s.el.querySelector('[data-ok]').onclick = () => { patchLog(day, { water_ml: v }); s.close(); toast(`נשמר · ${fmtNum(v / 1000, 2)} ליטר`); };
+}
+
+// ---------- days back: any day of the last 120 can be opened, completed and closed, however late ----------
+function openDays(pick) {
+  const today = iso();
+  const rows = [...Array(14)].map((_, i) => shiftDay(today, -i)).map((d, i2) => {
+    const l = logFor(d) || {}, ms = mealsFor(d), wait = (store.drafts || []).filter(x => x.day === d).length;
+    const kc = ms.reduce((a, m) => a + (Number(m.kcal) || 0), 0), pr = ms.reduce((a, m) => a + (Number(m.protein) || 0), 0);
+    const st = wait ? ['wait', `${wait} ממתינות`] : l.day_complete === true ? ['ok', 'יום מלא'] : l.day_complete === false ? ['part', 'חלקי'] : ms.length ? ['open', 'לא נסגר'] : ['none', 'ריק'];
+    return `<button class="dl-row ${d === day ? 'cur' : ''}" data-go-day="${d}">
+      <span class="dl-d"><b>${esc(i2 < 2 ? fmtDay(d) : new Intl.DateTimeFormat('he-IL', { weekday: 'long' }).format(new Date(d + 'T12:00:00')))}</b><small class="num">${d.slice(8, 10)}.${d.slice(5, 7)}</small></span>
+      <span class="dl-k">${ms.length ? `<span class="num">${fmtNum(kc)}</span> קק״ל · <span class="num">${fmtNum(pr)}</span> ג׳` : '<span class="muted">אין אוכל רשום</span>'}</span>
+      <span class="dl-s ${st[0]}">${esc(st[1])}</span></button>`;
+  }).join('');
+  const s = sheet(`<h2>ימים אחורה</h2>
+    <p class="muted small">כל יום אפשר לפתוח, להשלים אוכל ואימון, ולסגור כיום מלא, גם אחרי כמה ימים. מה שנרשם נכנס ליום עצמו.</p>
+    <div class="dl-list">${rows}</div>
+    <label class="time-f day-f"><span>יום מוקדם יותר</span><input type="date" data-older max="${shiftDay(today, -14)}" min="${shiftDay(today, -119)}"></label>`);
+  s.el.querySelectorAll('[data-go-day]').forEach(b => b.onclick = () => { s.close(); pick(b.dataset.goDay); });
+  s.el.querySelector('[data-older]').addEventListener('change', (e) => { const v = e.target.value; if (v && v <= today) { s.close(); pick(v); } });
 }
