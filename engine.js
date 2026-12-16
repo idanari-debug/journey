@@ -163,16 +163,28 @@ export function daySupplies(day = iso()) {
   const t = targets();
   const sum = (k) => ms.reduce((s, m) => s + (m[k] || 0), 0);
   const sleep = l.sleep_start && l.sleep_end ? sleepHours(l.sleep_start, l.sleep_end) : l.sleep_h;
+  // Day total = what the iPhone counted + the treadmill steps it did not count (the server keeps them apart, v44).
+  const tread = Number(l.tread_steps) || 0, treadKm = Number(l.tread_km) || 0;
+  const steps = l.steps == null && !tread ? null : (l.steps || 0) + tread;
+  const phoneKm = l.distance_km != null ? Number(l.distance_km) : null;
   const trainedToday = l.trained === true || store.workouts.some(w => w.day === day);
   return {
-    steps: { v: l.steps ?? null, goal: t.steps, p: l.steps != null ? clamp(l.steps / t.steps) : 0 },
+    steps: { v: steps, goal: t.steps, p: steps != null ? clamp(steps / t.steps) : 0, phone: l.steps ?? null, tread },
     sleep: { v: sleep ?? null, goal: t.sleep_h, p: sleep != null ? clamp(sleep / t.sleep_h) : 0 },
     protein: { v: ms.length ? sum('protein') : null, goal: t.protein_lo, p: ms.length ? clamp(sum('protein') / t.protein_lo) : 0 },
     kcal: { v: ms.length ? sum('kcal') : null, lo: ms.length ? sum('kcal_low') || sum('kcal') : null, hi: ms.length ? sum('kcal_high') || sum('kcal') : null, goal: t.kcal_hi, p: ms.length ? clamp(sum('kcal') / t.kcal_hi) : 0 },
     train: { v: l.rest_day ? 'rest' : trainedToday ? true : l.trained === false ? false : null, p: (l.rest_day || trainedToday) ? 1 : 0 },
-    activity: { km: l.distance_km != null ? Number(l.distance_km) : null, kcal: l.active_kcal ?? null, min: l.exercise_min ?? null },
+    activity: { km: phoneKm == null && !treadKm ? null : (phoneKm || 0) + treadKm, phoneKm, kcal: l.active_kcal ?? null, min: l.exercise_min ?? null },
     meals: ms.length, creatine: l.creatine ?? null, weight: l.weight_kg ?? null, log: l
   };
+}
+
+// Treadmill steps from minutes and km, by his own walking cadence. Same formula as treadmill_credit in the database;
+// here it only feeds the preview line, the saved number is always the server's.
+export function treadmillSteps(min, km) {
+  if (!(min > 0)) return null;
+  const spm = km > 0 ? Math.min(175, Math.max(70, 114 + 12 * (km / (min / 60) - 5.4))) : 114;
+  return Math.round(min * spm);
 }
 
 // Quality of the road over the last 7 days. Affects forecast and briefing, never position.

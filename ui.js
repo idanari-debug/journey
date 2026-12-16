@@ -187,3 +187,13 @@ export function bindOrderButton(btn, box, name, onDone) {
     btn.classList.add('on'); btn.querySelector('span').textContent = 'סיום · גרור כרטיס למקום';
   };
 }
+
+// When a workout ended, as a real moment. His day ends at 05:00, so 00:30 logged on day D is the night after D.
+// A time still ahead of now is tried on the day itself, and then refused (null).
+export function endedAt(day, hhmm) {
+  if (!/^\d{2}:\d{2}$/.test(hhmm || '')) return null;
+  const at = (d) => new Date(`${d}T${hhmm}:00`), max = Date.now() + 5 * 60000;
+  if (Number(hhmm.slice(0, 2)) < 5 && at(shiftDay(day, 1)) <= max) return at(shiftDay(day, 1)).toISOString();
+  return at(day) <= max ? at(day).toISOString() : null;
+}
+export const hhmmOf = (ts) => { const d = new Date(ts); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };

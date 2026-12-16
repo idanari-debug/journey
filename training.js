@@ -1,19 +1,55 @@
 // Journey — training log in your own words. Write what you did; the coach reads it and draws the conclusions
 // (volume, intensity, strength trend, burn). Walks and runs from Nike / Apple Health are recorded on their own.
 import { store, addWorkout, patchLog, moveWorkout, updateWorkout, deleteWorkout, addFixedWorkout, updateFixedWorkout, removeFixedWorkout } from './data.js';
-import { esc, sheet, toast, fmtNum, iso, shiftDay, daysBetween } from './ui.js';
-import { weekStart } from './engine.js';
+import { esc, sheet, toast, fmtNum, iso, shiftDay, daysBetween, endedAt, hhmmOf } from './ui.js';
+import { weekStart, treadmillSteps, daySupplies } from './engine.js';
 
 const KINDS = [['strength', 'כוח'], ['walk', 'הליכה'], ['run', 'ריצה'], ['treadmill', 'הליכון'], ['other', 'אחר']];
 const HINT = {
   strength: 'למשל: חזה וכתפיים. לחיצת חזה 75 קילו 3 סטים של 8, לחיצת כתפיים, פרפר. הרגשתי חזק, הוספתי משקל בלחיצה.',
   walk: 'למשל: הליכה בשכונה עם עליות, בקצב מהיר.',
   run: 'למשל: ריצה קלה, 5 ק״מ.',
-  treadmill: 'מה שכתוב על המסך: למשל 45 דקות, 4.8 ק״מ, שיפוע 10, 420 קלוריות.',
+  treadmill: 'שיפוע, קצב, קלוריות שעל המסך, איך הרגיש. למשל: 20 דקות בשיפוע 11, קצב 5.5, 420 קלוריות.',
   other: 'למשל: כדורגל עם חברים, שעה וחצי.'
 };
 const FEEL = ['קל מאוד', 'קל', 'בינוני', 'קשה', 'קשה מאוד'];
 export const liftNames = () => store.settings?.goals?.lifts || [];
+
+// Treadmill: three numbers off the machine's screen. They become the steps the iPhone missed (it often lies on the machine).
+function treadFields({ min = null, km = null, end = '' } = {}) {
+  return { html: `<div class="tread-f hidden" data-tread>
+      <div class="tread-g">
+        <label class="time-f"><span>דקות</span><input class="num" inputmode="numeric" data-tmin value="${min ?? ''}" placeholder="45"></label>
+        <label class="time-f"><span>ק״מ</span><input class="num" inputmode="decimal" data-tkm value="${km ?? ''}" placeholder="4.5"></label>
+        <label class="time-f"><span>סיימתי ב</span><input type="time" data-tend value="${esc(end)}"></label>
+      </div>
+      <p class="muted small" data-tprev></p></div>`,
+    bind(root) {
+      const box = root.querySelector('[data-tread]'), prev = box.querySelector('[data-tprev]');
+      const draw = () => { const { min: m, km: k } = this.read(root), n = treadmillSteps(m, k);
+        prev.innerHTML = n ? `בערך <b class="num">${fmtNum(Math.round(n / 50) * 50)}</b> צעדים. ליום יתווסף רק מה שהאייפון לא ספר.` : 'מהמספרים האלה מחושבים הצעדים שהאייפון לא ספר.'; };
+      box.addEventListener('input', draw); draw();
+    },
+    show(root, on) { root.querySelector('[data-tread]').classList.toggle('hidden', !on); root.querySelectorAll('[data-dur]').forEach(i => i.closest('.inline-in').classList.toggle('hidden', on)); },
+    read(root) {
+      const v = (s) => Number(String(root.querySelector(s).value).trim().replace(',', '.'));
+      const m = v('[data-tmin]'), k = v('[data-tkm]');
+      return { min: m > 0 && m < 600 ? Math.round(m) : null, km: k > 0 && k <= 60 ? Math.round(k * 100) / 100 : null, end: root.querySelector('[data-tend]').value };
+    },
+    // The columns to save, or null after telling him what is missing.
+    row(root, day) {
+      const x = this.read(root);
+      const miss = (text, sel) => { toast(text, true); root.querySelector(sel).focus(); return null; };
+      if (!x.min) return miss('כמה דקות היה ההליכון?', '[data-tmin]');
+      if (!x.end) return miss('באיזו שעה סיימת? בערך זה מספיק', '[data-tend]');
+      const ended_at = endedAt(day, x.end);
+      if (!ended_at) return miss('השעה הזאת עוד לא הגיעה', '[data-tend]');
+      if (x.km && x.km / (x.min / 60) > 20) return miss('הקצב יוצא מהיר מדי. בדוק דקות וק״מ', '[data-tkm]');
+      return { duration_min: x.min, distance_km: x.km, ended_at };
+    } };
+}
+const nowEnd = (day) => day === iso() || (day === shiftDay(iso(), -1) && new Date().getHours() < DAY_END_H) ? hhmmOf(Date.now()) : '';
+const treadMsg = (day) => { const n = daySupplies(day).steps.tread; return n ? ` · ${fmtNum(n)} צעדים נוספו ליום` : ''; };
 
 // His day ends at 05:00 (decided 04.12): a workout logged between midnight and 05:00 belongs to the day before.
 export const DAY_END_H = 5;
@@ -27,9 +63,10 @@ export function openTraining(day, { onDone, activity = null, brief = null } = {}
   const dayWk = store.workouts.filter(w => w.day === day);
   const recs = brief?.content?.training || [];
   const auto = store.workouts.find(w => w.day === day && w.source === 'health');
-  const walk = !auto && activity && activity.km != null && activity.km >= 2;
+  const walk = !auto && !dayWk.some(w => w.kind === 'treadmill') && activity && activity.km != null && activity.km >= 2;
   const lastStrength = [...store.workouts].reverse().find(w => w.kind === 'strength' && w.note);
   const fixed = store.fixedWorkouts || [];
+  const tf = treadFields({ end: nowEnd(day) });
   const s = sheet(`<h2>אימון</h2>
     ${weekStrip(day)}
     ${night ? `<div class="night-day"><span>נרשם ליום <b data-dlabel>הקודם (${ddmm(day)})</b>, כי היום שלך נגמר ב-05:00</span><button class="link" data-flip>להעביר להיום</button></div>` : ''}
@@ -41,6 +78,7 @@ export function openTraining(day, { onDone, activity = null, brief = null } = {}
       <button class="fw-card fw-new" data-fw-new><span class="fw-plus" aria-hidden="true">+</span><b>אימון קבוע חדש</b><small>שגרה שחוזרת: נבנית פעם אחת, ונרשמת בלחיצה</small></button></div>
     <h4 class="fw-or">או אימון חופשי, במילים שלך</h4>
     <div class="chips" data-kind>${KINDS.map(([v, l], i) => `<button class="chip ${i === 0 ? 'on' : ''}" data-v="${v}">${l}</button>`).join('')}</div>
+    ${tf.html}
     <label class="fld"><span>מה עשית? כמה שרלוונטי</span>
       <textarea class="ta big-ta" data-text rows="5" placeholder="${esc(HINT.strength)}"></textarea></label>
     ${lastStrength ? `<p class="muted small" data-last>בפעם הקודמת: ${esc(lastStrength.note.slice(0, 120))}${lastStrength.note.length > 120 ? '…' : ''}</p>` : ''}
@@ -54,7 +92,8 @@ export function openTraining(day, { onDone, activity = null, brief = null } = {}
     <p class="muted small center">המאמן קורא את מה שכתבת ומסיק ממנו את הנפח, העצימות ומגמת הכוח, ומשקלל אותם בתדריך.</p>
     <button class="link" data-rest>היום יום חניה (מנוחה מתוכננת)</button>`);
 
-  let kind = 'strength', feel = null;
+  let kind = 'strength', feel = null, saving = false;
+  tf.bind(s.el);
   s.el.querySelectorAll('[data-fw]').forEach(b => b.onclick = () => { const f = fixed.find(x => x.id === b.dataset.fw); if (f) { s.close(); setTimeout(() => logFixed(f, day, { onDone }), 280); } });
   s.el.querySelector('[data-fw-new]').onclick = () => { s.close(); setTimeout(() => editFixed(null, { after: () => openTraining(day, { onDone, activity, brief }) }), 280); };
   s.el.querySelector('[data-fw-manage]')?.addEventListener('click', () => { s.close(); setTimeout(() => manageFixed(() => openTraining(day, { onDone, activity, brief })), 280); });
@@ -74,7 +113,7 @@ export function openTraining(day, { onDone, activity = null, brief = null } = {}
   const ta = s.el.querySelector('[data-text]');
   s.el.querySelectorAll('[data-kind] .chip').forEach(b => b.onclick = () => {
     kind = b.dataset.v; s.el.querySelectorAll('[data-kind] .chip').forEach(x => x.classList.toggle('on', x === b));
-    ta.placeholder = HINT[kind]; s.el.querySelector('[data-last]')?.classList.toggle('hidden', kind !== 'strength');
+    ta.placeholder = HINT[kind]; tf.show(s.el, kind === 'treadmill'); s.el.querySelector('[data-last]')?.classList.toggle('hidden', kind !== 'strength');
   });
   s.el.querySelectorAll('[data-feel] .chip').forEach(b => b.onclick = () => {
     feel = feel === Number(b.dataset.v) ? null : Number(b.dataset.v);
@@ -84,12 +123,16 @@ export function openTraining(day, { onDone, activity = null, brief = null } = {}
   s.el.querySelector('[data-save]').onclick = async () => {
     const text = ta.value.trim();
     const dur = Number(s.el.querySelector('[data-dur]').value);
-    if (!text && !(dur > 0)) { toast('כמה מילים על האימון יעזרו למאמן. אפשר גם רק משך', true); ta.focus(); return; }
+    if (saving) return;
+    const tr = kind === 'treadmill' ? tf.row(s.el, day) : {};
+    if (!tr) return;
+    if (kind !== 'treadmill' && !text && !(dur > 0)) { toast('כמה מילים על האימון יעזרו למאמן. אפשר גם רק משך', true); ta.focus(); return; }
+    saving = true;
     try {
-      const saved = await addWorkout({ day, kind, duration_min: dur > 0 && dur < 600 ? Math.round(dur) : null, intensity: feel, key_lifts: [], note: text || null, source: 'manual' });
-      finish('האימון נשמר. המאמן יקרא אותו בתדריך הבא');
+      const saved = await addWorkout({ day, kind, duration_min: dur > 0 && dur < 600 ? Math.round(dur) : null, intensity: feel, key_lifts: [], note: text || null, source: 'manual', ...tr });
+      finish(kind === 'treadmill' ? `ההליכון נשמר${treadMsg(day)}` : 'האימון נשמר. המאמן יקרא אותו בתדריך הבא');
       if (kind === 'strength' && text.length > 20) setTimeout(() => offerKeep(saved), 2600);
-    } catch { toast('לא נשמר, בדוק רשת', true); }
+    } catch { saving = false; toast('לא נשמר, בדוק רשת', true); }
   };
   s.el.querySelector('[data-rest]').onclick = () => { patchLog(day, { rest_day: true, trained: false }); s.close(); toast('יום חניה, חלק מהתוכנית'); onDone?.(); };
   s.el.querySelector('[data-walk]')?.addEventListener('click', async () => {
@@ -101,9 +144,11 @@ export function openTraining(day, { onDone, activity = null, brief = null } = {}
 // Edit (or delete) a workout he already logged. Only his own entries: Nike / Health workouts are rewritten by the
 // iPhone sync, so an edit there would be overwritten.
 export function openWorkoutEdit(w, { onDone } = {}) {
+  const tf = treadFields({ min: w.duration_min, km: w.distance_km, end: w.ended_at ? hhmmOf(w.ended_at) : '' });
   const s = sheet(`<h2>עריכת אימון</h2>
     <p class="muted small">${ddmm(w.day)} · אפשר להשלים פרטים ששכחת או לתקן. המאמן יקרא את הגרסה המעודכנת בתדריך הבא.</p>
     <div class="chips" data-kind>${KINDS.map(([v, l]) => `<button class="chip ${v === w.kind ? 'on' : ''}" data-v="${v}">${l}</button>`).join('')}</div>
+    ${tf.html}
     <label class="fld"><span>מה עשית? במילים שלך</span>
       <textarea class="ta big-ta" data-text rows="6" placeholder="${esc(HINT[w.kind] || HINT.strength)}">${esc(w.note || '')}</textarea></label>
     <div class="inline-in"><span>משך</span><input class="num-in num" inputmode="numeric" data-dur placeholder="60" value="${w.duration_min ?? ''}"><span>דקות</span></div>
@@ -114,10 +159,11 @@ export function openWorkoutEdit(w, { onDone } = {}) {
     <button class="link danger-link" data-del>מחיקת האימון</button>`);
   s.el.querySelector('[data-asfixed]').onclick = () => { s.close(); setTimeout(() => fixedFromWorkout(w), 280); };
   let kind = w.kind, feel = w.intensity ?? null, busy = false;
+  tf.bind(s.el); tf.show(s.el, kind === 'treadmill');
   const ta = s.el.querySelector('[data-text]');
   s.el.querySelectorAll('[data-kind] .chip').forEach(b => b.onclick = () => {
     kind = b.dataset.v; s.el.querySelectorAll('[data-kind] .chip').forEach(x => x.classList.toggle('on', x === b));
-    ta.placeholder = HINT[kind];
+    ta.placeholder = HINT[kind]; tf.show(s.el, kind === 'treadmill');
   });
   s.el.querySelectorAll('[data-feel] .chip').forEach(b => b.onclick = () => {
     feel = feel === Number(b.dataset.v) ? null : Number(b.dataset.v);
@@ -128,11 +174,13 @@ export function openWorkoutEdit(w, { onDone } = {}) {
     if (busy) return;
     const text = ta.value.trim();
     const dur = Number(s.el.querySelector('[data-dur]').value);
-    if (!text && !(dur > 0)) { toast('צריך לפחות כמה מילים או משך', true); ta.focus(); return; }
+    const tr = kind === 'treadmill' ? tf.row(s.el, w.day) : w.kind === 'treadmill' ? { ended_at: null } : {};
+    if (!tr) return;
+    if (kind !== 'treadmill' && !text && !(dur > 0)) { toast('צריך לפחות כמה מילים או משך', true); ta.focus(); return; }
     busy = true; saveBtn.textContent = 'שומר…';
     try {
-      await updateWorkout(w.id, { kind, note: text || null, duration_min: dur > 0 && dur < 600 ? Math.round(dur) : null, intensity: feel });
-      s.close(); toast('האימון עודכן'); onDone?.();
+      await updateWorkout(w.id, { kind, note: text || null, duration_min: dur > 0 && dur < 600 ? Math.round(dur) : null, intensity: feel, ...tr });
+      s.close(); toast(`האימון עודכן${kind === 'treadmill' ? treadMsg(w.day) : ''}`); onDone?.();
     } catch { busy = false; saveBtn.textContent = 'שמירת השינויים'; toast('לא נשמר, בדוק רשת', true); }
   };
   // Two taps to delete, no browser dialog.
@@ -209,10 +257,12 @@ const compose = (name, parts, extra) => [name, ...parts.map(p => `• ${p.n}${p.
 // Log a fixed workout: everything prefilled, every line can be changed for today only, or kept into the routine.
 export function logFixed(f, day, { onDone } = {}) {
   const ed = partsEditor(Array.isArray(f.parts) ? f.parts : []);
+  const tf = treadFields({ min: f.duration_min, end: nowEnd(day) });
   const s = sheet(`<h2>${esc(f.name)}</h2>
     <p class="muted small">${ddmm(day)} · מה שמשנים כאן נרשם לאימון של היום. אפשר גם לעדכן את הקבוע.</p>
     ${f.note ? `<blockquote class="draft-note">${esc(f.note)}</blockquote>` : ''}
     ${kindChips(f.kind)}
+    ${tf.html}
     <h4>התרגילים</h4>${ed.html}
     <label class="fld"><span>עוד משהו על האימון של היום</span><textarea class="ta" rows="3" data-extra placeholder="למשל: הוספתי 2.5 ק״ג בלחיצה, הכתף הרגישה טוב"></textarea></label>
     <div class="inline-in"><span>משך</span><input class="num-in num" inputmode="numeric" data-dur value="${f.duration_min ?? ''}" placeholder="60"><span>דקות</span></div>
@@ -221,19 +271,22 @@ export function logFixed(f, day, { onDone } = {}) {
     <button class="btn" data-save>שמירת האימון</button>`);
   ed.bind(s.el);
   let kind = f.kind, feel = f.intensity ?? null, busy = false;
-  bindChips(s.el, '[data-kind]', () => kind, v => kind = v);
+  tf.bind(s.el); tf.show(s.el, kind === 'treadmill');
+  bindChips(s.el, '[data-kind]', () => kind, v => { kind = v; tf.show(s.el, kind === 'treadmill'); });
   bindChips(s.el, '[data-feel]', () => feel, v => feel = v, true);
   const btn = s.el.querySelector('[data-save]');
   btn.onclick = async () => {
     if (busy) return;
     const parts = ed.read(s.el), extra = s.el.querySelector('[data-extra]').value.trim();
-    const dur = Number(s.el.querySelector('[data-dur]').value);
+    const tr = kind === 'treadmill' ? tf.row(s.el, day) : {};
+    if (!tr) return;
+    const dur = tr.duration_min ?? Number(s.el.querySelector('[data-dur]').value);
     busy = true; btn.textContent = 'שומר…';
     try {
-      await addWorkout({ day, kind, duration_min: dur > 0 && dur < 600 ? Math.round(dur) : null, intensity: feel, key_lifts: [], note: compose(f.name, parts, extra), source: 'manual', fixed_workout_id: f.id });
+      await addWorkout({ day, kind, duration_min: dur > 0 && dur < 600 ? Math.round(dur) : null, intensity: feel, key_lifts: [], note: compose(f.name, parts, extra), source: 'manual', fixed_workout_id: f.id, ...tr });
       patchLog(day, { trained: true, rest_day: false });
       if (s.el.querySelector('[data-keep]').checked) { try { await updateFixedWorkout(f.id, { kind, parts, duration_min: dur > 0 && dur < 600 ? Math.round(dur) : null, intensity: feel }); } catch { toast('האימון נשמר, אבל הקבוע לא עודכן', true); } }
-      s.close(); toast(`${f.name} נרשם. המאמן יקרא אותו בתדריך הבא`); onDone?.();
+      s.close(); toast(kind === 'treadmill' ? `${f.name} נרשם${treadMsg(day)}` : `${f.name} נרשם. המאמן יקרא אותו בתדריך הבא`); onDone?.();
     } catch { busy = false; btn.textContent = 'שמירת האימון'; toast('לא נשמר, בדוק רשת', true); }
   };
 }
