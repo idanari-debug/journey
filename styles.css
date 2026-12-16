@@ -852,3 +852,12 @@ body.meal-dragging [data-drop].drop-on{background:rgba(255,122,47,.08);outline-c
 .eb-btn svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
 .eb-car{font-size:10px;opacity:.8}
 .fw-row .ta[dir=ltr]{text-align:left}
+
+/* v44 — treadmill: three numbers off the machine, and where the day's steps came from */
+.tread-f{margin:12px 0 4px}
+.tread-g{display:grid;grid-template-columns:1fr 1fr 1.25fr;gap:10px}
+.tread-f p{margin:8px 0 0}
+.tread-sum{margin:12px 0;border:1px solid var(--line);border-radius:12px;padding:4px 14px}
+.tread-sum div{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:9px 0;font-size:14px;color:var(--muted)}
+.tread-sum div+div{border-top:1px solid var(--line)}
+.tread-sum .tot{color:var(--text);font-weight:600}

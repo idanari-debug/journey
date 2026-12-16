@@ -189,7 +189,7 @@ function boardHtml(d, S) {
     : { title: 'שינה', value: 'מתי נרדמת?', status: 'שתי שעות, וזהו', state: 'todo' } });
   const steps = S.steps.v;
   tiles.push({ k: 'steps', o: { title: 'צעדים', value: steps != null ? `<span class="num">${fmtNum(steps)}</span>` : '—',
-    status: S.activity.km != null ? `<span class="num">${fmtNum(S.activity.km, 1)}</span> ק״מ` : (isToday ? 'מתמלא לבד בלילה' : 'לא נקלט'),
+    status: S.steps.tread ? `מזה <span class="num">${fmtNum(S.steps.tread)}</span> מההליכון` : S.activity.km != null ? `<span class="num">${fmtNum(S.activity.km, 1)}</span> ק״מ` : (isToday ? 'מתמלא לבד בלילה' : 'לא נקלט'),
     state: steps != null ? (steps >= t.steps ? 'done' : 'auto') : 'auto', p: steps != null ? steps / t.steps : 0 } });
   tiles.push({ k: 'protein', o: { title: 'חלבון', value: `<span class="num">${fmtNum(S.protein.v || 0)}</span><small> / ${t.protein_lo} ג׳</small>`,
     status: S.meals ? (S.protein.v >= t.protein_lo ? 'ביעד' : `חסרים <span class="num">${fmtNum(t.protein_lo - (S.protein.v || 0))}</span> ג׳`) : 'מתמלא מהאוכל', state: S.protein.v >= t.protein_lo ? 'done' : 'auto', p: (S.protein.v || 0) / t.protein_lo } });
@@ -197,7 +197,7 @@ function boardHtml(d, S) {
     status: S.meals ? (S.kcal.v > t.kcal_hi ? 'מעל היעד' : `נשארו כ-<span class="num">${fmtNum(Math.max(0, t.kcal_hi - S.kcal.v))}</span>`) : 'מתמלא מהאוכל', state: 'auto', p: (S.kcal.v || 0) / t.kcal_hi } });
   const wk = store.workouts.filter(w => w.day === d);
   const KIND = { strength: 'כוח', walk: 'הליכה', run: 'ריצה', treadmill: 'הליכון', other: 'אימון' };
-  const walkHint = S.train.v == null && S.activity.km != null && S.activity.km >= 3;
+  const walkHint = S.train.v == null && S.activity.phoneKm != null && S.activity.phoneKm >= 3;
   tiles.push({ k: 'train', o: S.train.v === true
     ? { title: 'אימון', value: wk.length ? KIND[wk[wk.length - 1].kind] || 'בוצע' : 'בוצע', status: (() => { const w = wk[wk.length - 1]; if (!w) return 'נרשם'; if (w.source === 'health') return `<span class="num">${fmtNum(w.distance_km, 1)}</span> ק״מ · אוטומטי`; return w.duration_min ? `<span class="num">${w.duration_min}</span> דק׳` : (wk.length > 1 ? `${wk.length} אימונים` : 'נרשם'); })(), state: 'done' }
     : S.train.v === 'rest' ? { title: 'אימון', value: 'יום חניה', status: 'חלק מהתוכנית', state: 'done' }
@@ -274,21 +274,25 @@ function tileAction(k, el) {
 
 function openTrainingFor(d) {
   const S = daySupplies(d);
-  openTraining(d, { onDone: () => rerender(), activity: S.activity, brief: store.briefings.find(b => b.kind === 'weekly') || null });
+  openTraining(d, { onDone: () => rerender(), activity: { ...S.activity, km: S.activity.phoneKm }, brief: store.briefings.find(b => b.kind === 'weekly') || null });
 }
 
 let rerender = () => {};
 export const setRerender = (fn) => { rerender = fn; };
 
 // Tap a supply to see or fix it.
+const treadBox = (x) => !x.tread ? '' : `<div class="tread-sum"><div><span>האייפון ספר</span><b class="num">${fmtNum(x.phone || 0)}</b></div>
+      <div><span>מההליכון, מה שהאייפון לא ספר</span><b class="num">+${fmtNum(x.tread)}</b></div>
+      <div class="tot"><span>סך הכול היום</span><b class="num">${fmtNum(x.v)}</b></div></div>`;
 function openSupply(key) {
   const l = logFor(day) || {};
   if (key === 'protein' || key === 'kcal') { openMeals(day); return; }
   if (key === 'steps') {
     const s = sheet(`<h2>צעדים</h2><p class="muted small">מתמלאים לבד כל לילה מאפליקציית הבריאות, דרך קיצור הדרך. אפשר גם לתקן ידנית.</p>
-      <div class="inline-in"><input class="num-in num" inputmode="numeric" value="${l.steps ?? ''}" placeholder="—" data-v><span>צעדים</span></div>
+      <div class="inline-in"><input class="num-in num" inputmode="numeric" value="${l.steps ?? ''}" placeholder="—" data-v><span>צעדים${daySupplies(day).steps.tread ? ' שהאייפון ספר' : ''}</span></div>
+      ${treadBox(daySupplies(day).steps)}
       <p class="muted small">היעד: <span class="num">8,000–10,000</span> ביום. מעבר לזה התועלת הבריאותית מתיישרת.</p>
-      ${l.distance_km != null || l.active_kcal != null ? `<div class="macro4 three"><div><b class="num">${fmtNum(l.distance_km, 1)}</b><small>ק״מ</small></div><div><b class="num">${fmtNum(l.active_kcal)}</b><small>קק״ל פעילות</small></div><div><b class="num">${fmtNum(l.exercise_min)}</b><small>דקות פעילות</small></div></div>
+      ${l.distance_km != null || l.active_kcal != null ? `<div class="macro4 three"><div><b class="num">${fmtNum(daySupplies(day).activity.km, 1)}</b><small>ק״מ</small></div><div><b class="num">${fmtNum(l.active_kcal)}</b><small>קק״ל פעילות</small></div><div><b class="num">${fmtNum(l.exercise_min)}</b><small>דקות פעילות</small></div></div>
       <p class="muted small">מאפליקציית הבריאות, כולל הליכות מנייקי. הקלוריות הן הערכה של הטלפון: לא "מחזירים" אותן באוכל. הכיול השבועי כבר מתחשב בכל הפעילות דרך מגמת המשקל.</p>` : ''}
       <button class="btn" data-ok>שמירה</button>`);
     s.el.querySelector('[data-ok]').onclick = () => { const v = s.el.querySelector('[data-v]').value.trim(); patchLog(day, { steps: v === '' ? null : Math.max(0, Math.min(100000, Math.round(Number(v)))) }); s.close(); };

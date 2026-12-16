@@ -1,6 +1,6 @@
 // Journey — data access. One in-memory store, refreshed from the cloud; every write goes straight to the cloud.
 import { sb } from './auth.js';
-import { iso, shiftDay } from './ui.js';
+import { iso, shiftDay, endedAt, hhmmOf } from './ui.js';
 
 export const store = {
   calc: null,
@@ -123,24 +123,42 @@ export async function addMeasurement(m) {
   store.measurements.sort((a, b) => a.measured_on.localeCompare(b.measured_on) || a.take - b.take);
   emit(); loadCalc(); return data;
 }
+// The treadmill steps the iPhone missed are computed by the database after a treadmill workout changes; read them back.
+async function refreshTread(...days) {
+  try {
+    const { data, error } = await sb.from('daily_logs').select('day, tread_steps, tread_km').in('day', [...new Set(days)]);
+    if (error) return;
+    for (const r of data) {
+      const row = logFor(r.day);
+      if (row) Object.assign(row, r); else store.logs.push({ rest_day: false, ...r });
+    }
+    store.logs.sort((a, b) => a.day.localeCompare(b.day));
+  } catch {}
+}
 export async function addWorkout(w) {
   const { data, error } = await sb.from('workouts').insert({ ...w, user_id: store.userId }).select().single();
   if (error) throw error;
-  store.workouts.push(data); emit(); return data;
+  store.workouts.push(data);
+  if (data.kind === 'treadmill') await refreshTread(data.day);
+  emit(); return data;
 }
 // Edit a workout he already logged. The coach's reading (insights, key_lifts) is cleared so the next briefing reads
 // the corrected text again instead of the old one.
 export async function updateWorkout(id, patch) {
   const w = store.workouts.find(x => x.id === id); if (!w) throw new Error('missing');
+  const wasTread = w.kind === 'treadmill';
   const { data, error } = await sb.from('workouts').update({ ...patch, insights: null, key_lifts: [] }).eq('id', id).eq('user_id', store.userId).select().single();
   if (error) throw error;
-  Object.assign(w, data); emit(); loadCalc(); return w;
+  Object.assign(w, data);
+  if (wasTread || w.kind === 'treadmill') await refreshTread(w.day);
+  emit(); loadCalc(); return w;
 }
 export async function deleteWorkout(id) {
   const w = store.workouts.find(x => x.id === id); if (!w) return;
   const { error } = await sb.from('workouts').delete().eq('id', id).eq('user_id', store.userId);
   if (error) throw error;
   store.workouts = store.workouts.filter(x => x.id !== id);
+  if (w.kind === 'treadmill') await refreshTread(w.day);
   if (!store.workouts.some(x => x.day === w.day)) patchLog(w.day, { trained: false });
   emit(); loadCalc();
 }
@@ -149,9 +167,12 @@ export async function deleteWorkout(id) {
 export async function moveWorkout(id, toDay) {
   const w = store.workouts.find(x => x.id === id); if (!w || w.day === toDay) return w;
   const from = w.day;
-  const { data, error } = await sb.from('workouts').update({ day: toDay, moved_from: w.moved_from || from }).eq('id', id).eq('user_id', store.userId).select().single();
+  // The clock time of a treadmill workout moves with it, so it is compared with the phone's hours of the right day.
+  const moved = w.ended_at ? { ended_at: endedAt(toDay, hhmmOf(w.ended_at)) || w.ended_at } : {};
+  const { data, error } = await sb.from('workouts').update({ day: toDay, moved_from: w.moved_from || from, ...moved }).eq('id', id).eq('user_id', store.userId).select().single();
   if (error) throw error;
   Object.assign(w, data);
+  if (w.kind === 'treadmill') await refreshTread(from, toDay);
   patchLog(toDay, { trained: true, rest_day: false });
   if (!store.workouts.some(x => x.day === from)) patchLog(from, { trained: false });
   emit(); loadCalc(); return w;

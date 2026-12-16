@@ -34,7 +34,7 @@ with t as (
       sum(coalesce(protein, 0)) p
     from meals where user_id = p_user group by 1, 2) q group by d
 ), base as (
-  select days.d, l.day_complete, coalesce(m.n, 0) n, m.kcal, m.protein, l.steps, l.rest_day, l.trained,
+  select days.d, l.day_complete, coalesce(m.n, 0) n, m.kcal, m.protein, case when l.steps is null and l.tread_steps is null then null else coalesce(l.steps, 0) + coalesce(l.tread_steps, 0) end steps, l.rest_day, l.trained,
     m.fat_kcal, m.fat9, m.veg_kcal, m.veg, coalesce(ps.hits, 0) hits,
     exists (select 1 from workouts w where w.user_id = p_user and w.day = days.d) has_w,
     case when l.sleep_start is not null and l.sleep_end is not null then
@@ -108,7 +108,7 @@ select jsonb_build_object(
            from out_days, unnest(array['protein','kcal','sleep','train','steps','water','structure']) k group by k) z),
   'weights', case when max(d) >= date '2026-12-02' then '{"protein":22,"kcal":18,"sleep":14,"train":14,"steps":14,"water":8,"structure":10}'::jsonb
                   else '{"protein":25,"kcal":20,"sleep":15,"train":15,"steps":15,"water":10}'::jsonb end,
-  'structure_note', 'מבנה האכילה: פיזור חלבון (ארוחות עם 30 ג׳ ומעלה, 3 = מלא), ירקות (400 ג׳ = מלא), שומן (עד 35% מהקלוריות מלא, אין רצפה). משוב על מבנה רק כשחלבון וקלוריות ביעד, ולכל היותר נקודת מבנה אחת לשבוע.')
+  'steps_note', 'steps.v כאן הוא סך הצעדים ביום: daily_logs.steps (מה שהאייפון ספר) ועוד daily_logs.tread_steps (צעדי הליכון שהאייפון לא ספר). לממוצע צעדים להשתמש בסך הזה. כך גם המרחק: distance_km ועוד tread_km.', 'structure_note', 'מבנה האכילה: פיזור חלבון (ארוחות עם 30 ג׳ ומעלה, 3 = מלא), ירקות (400 ג׳ = מלא), שומן (עד 35% מהקלוריות מלא, אין רצפה). משוב על מבנה רק כשחלבון וקלוריות ביעד, ולכל היותר נקודת מבנה אחת לשבוע.')
 from out_days;
 $$;
 revoke execute on function public.journey_day_scores(uuid, date, date) from public, anon;
