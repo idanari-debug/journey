@@ -2,7 +2,7 @@
 // (volume, intensity, strength trend, burn). Walks and runs from Nike / Apple Health are recorded on their own.
 import { store, addWorkout, patchLog, moveWorkout, updateWorkout, deleteWorkout, addFixedWorkout, updateFixedWorkout, removeFixedWorkout } from './data.js';
 import { esc, sheet, toast, fmtNum, iso, shiftDay, daysBetween, endedAt, hhmmOf } from './ui.js';
-import { weekStart, treadmillSteps, daySupplies } from './engine.js';
+import { weekStart, treadmillSteps, daySupplies, muscleBalance } from './engine.js';
 
 const KINDS = [['strength', 'כוח'], ['walk', 'הליכה'], ['run', 'ריצה'], ['treadmill', 'הליכון'], ['other', 'אחר']];
 const HINT = {
@@ -69,6 +69,7 @@ export function openTraining(day, { onDone, activity = null, brief = null } = {}
   const tf = treadFields({ end: nowEnd(day) });
   const s = sheet(`<h2>אימון</h2>
     ${weekStrip(day)}
+    ${muscleHtml(day)}
     ${night ? `<div class="night-day"><span>נרשם ליום <b data-dlabel>הקודם (${ddmm(day)})</b>, כי היום שלך נגמר ב-05:00</span><button class="link" data-flip>להעביר להיום</button></div>` : ''}
     ${dayWk.length ? `<h4 class="trw-h">נרשם ביום הזה</h4><div class="trw-list">${dayWk.map(w => `<div class="trw-row"><span>${esc(KIND_HE[w.kind] || 'אימון')}${w.source === 'health' ? ' · אוטומטי' : ''}${w.distance_km ? ` · <span class="num">${fmtNum(w.distance_km, 1)}</span> ק״מ` : w.duration_min ? ` · <span class="num">${w.duration_min}</span> דק׳` : ''}</span><span class="trw-move">${w.source !== 'health' ? `<button class="link trw-ed" data-ed="${w.id}">עריכה</button>` : ''}<button class="link" data-mv="${w.id}" data-to="${shiftDay(day, -1)}">ליום הקודם</button>${shiftDay(day, 1) <= realToday ? `<button class="link" data-mv="${w.id}" data-to="${shiftDay(day, 1)}">ליום הבא</button>` : ''}</span></div>`).join('')}</div>` : ''}
     ${auto ? `<div class="auto-done"><b>✓ ${auto.kind === 'run' ? 'ריצה' : 'הליכה'} נרשמה אוטומטית</b><small>${esc(auto.note || '')}</small></div>` : ''}
@@ -197,6 +198,13 @@ export function openWorkoutEdit(w, { onDone } = {}) {
 // ---------- the week at a glance (Sunday–Saturday): what was done each day ----------
 const KIND_IC = { strength: 'M4 10v4M20 10v4M7 8v8M17 8v8M7 12h10', walk: 'M13 4a1.6 1.6 0 1 0 0 .1M10 21l2-6 3 3v3M9 11l3-3 3 3 3 1M12 8l-1 5', run: 'M14 4a1.6 1.6 0 1 0 0 .1M6 20l4-5 3 2 1-5 4 3M9 10l3-2 3 2', treadmill: 'M4 18h16M6 18l2-6h9l1 6M9 8a1.5 1.5 0 1 0 0 .1', other: 'M12 4l2.4 5 5.6.8-4 3.9.9 5.6-4.9-2.6-4.9 2.6.9-5.6-4-3.9 5.6-.8z', rest: 'M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z' };
 const DOW = ['א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ש'];
+// Muscle balance of the last 14 days, read from his own descriptions (v45). Counts exercises, never reps.
+function muscleHtml(day) {
+  const M = muscleBalance(day); if (!M.sessions) return '';
+  return `<details class="mus" ${M.low ? 'open' : ''}><summary><b>איזון שרירים</b><span class="muted small">${M.low ? `הכי פחות עבודה: ${M.low.label}` : 'מאוזן'}</span></summary>
+    <div class="mus-g">${M.rows.map(r => `<div class="mus-r ${M.low?.k === r.k ? 'low' : ''}"><span>${r.label}</span><span class="mus-b"><i style="--w:${Math.round(r.n / M.max * 100)}%"></i></span><b class="num">${r.n}</b><small>${r.last ? ago(r.last) : 'לא עבד'}</small></div>`).join('')}</div>
+    <p class="muted small">מספר התרגילים בשבועיים האחרונים, מתוך מה שכתבת ב־<span class="num">${M.sessions}</span> אימוני כוח. הליכות לא נספרות כאימון רגליים.</p></details>`;
+}
 function weekStrip(day) {
   const start = weekStart(day), today = iso();
   const cells = [...Array(7)].map((_, i) => {

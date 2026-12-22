@@ -25,6 +25,14 @@ export const goals = () => {
   };
 };
 export const targets = () => ({ kcal_lo: 2200, kcal_hi: 2400, protein_lo: 140, protein_hi: 170, steps: 9000, sleep_h: 7.5, water_l: 3, bottle_ml: 750, ...(store.settings?.targets || {}) });
+// The targets that were in force on a given day (v45), so a past day keeps the score it earned when the coach moves the targets.
+// Today, and anything the history does not cover, uses the live targets. Same rule as journey_day_scores in the database.
+export function targetsOn(day) {
+  const live = targets(), H = store.targetHistory || [];
+  if (day >= iso() || !H.length) return live;
+  const h = [...H].reverse().find(x => x.from_day <= day) || H[0];
+  return { ...live, ...(h.targets || {}) };
+}
 const height = () => Number(store.settings?.height_cm) || 175;
 
 export function sleepHours(start, end) {
@@ -47,8 +55,17 @@ export function weekly() {
     by.set(m.measured_on, e);
   }
   const avg = (a) => a.length ? a.reduce((s, v) => s + v, 0) / a.length : null;
-  return [...by.values()].sort((a, b) => a.date.localeCompare(b.date))
+  const out = [...by.values()].sort((a, b) => a.date.localeCompare(b.date))
     .map(e => ({ date: e.date, waist: avg(e.waist), belly: avg(e.belly), neck: avg(e.neck), weight: avg(e.weight), energy: e.energy }));
+  // neckMed: median neck of the last 3 measured dates since the start. The neck barely changes in a cut, but one centimetre
+  // of measuring noise moves body fat by 0.7 of a point, so body fat is computed from it (same as journey_calc).
+  const from = goals().start.date, seen = [];
+  for (const e of out) {
+    if (e.neck != null && e.date >= from) seen.push(e.neck);
+    const l = seen.slice(-3).sort((a, b) => a - b), n = l.length;
+    e.neckMed = n ? (n % 2 ? l[n >> 1] : (l[n / 2 - 1] + l[n / 2]) / 2) : e.neck;
+  }
+  return out;
 }
 
 // All known weights by day (daily log weights + measurement weights).
@@ -119,9 +136,9 @@ export function journeyIndex() {
   }
   const withNeck = wk.filter(w => w.neck != null && w.waist != null);
   if (withNeck.length >= 2) {
-    const bf0 = navyBF(withNeck[0].waist, withNeck[0].neck);
+    const bf0 = navyBF(withNeck[0].waist, withNeck[0].neckMed);
     const last = withNeck[withNeck.length - 1];
-    const bf = navyBF(waist ?? last.waist, last.neck);
+    const bf = navyBF(waist ?? last.waist, last.neckMed);
     if (bf0 != null && bf != null && bf0 > goal.bf) comps.bf = { raw: (bf0 - bf) / (bf0 - goal.bf), value: bf, label: 'אחוז שומן משוער', unit: '%', from: bf0, to: goal.bf, estimate: true };
   }
   const keys = Object.keys(comps);
@@ -143,8 +160,8 @@ export function bodyStatus() {
   const lw = last('waist'), lb = last('belly'), ln = last('neck');
   const firstNeck = wk.find(w => w.neck != null && w.waist != null);
   const h = height();
-  const bfNow = lw && ln ? navyBF(lw.waist, ln.neck) : null;
-  const bfStart = firstNeck ? navyBF(firstNeck.waist, firstNeck.neck) : null;
+  const bfNow = lw && ln ? navyBF(lw.waist, ln.neckMed) : null;
+  const bfStart = firstNeck ? navyBF(firstNeck.waist, firstNeck.neckMed) : null;
   const wt = weightTrend();
   const r1 = (v) => v == null ? null : Math.round(v * 10) / 10;
   const rows = [];
@@ -160,7 +177,7 @@ export function bodyStatus() {
 export function daySupplies(day = iso()) {
   const l = logFor(day) || {};
   const ms = mealsFor(day);
-  const t = targets();
+  const t = targetsOn(day);
   const sum = (k) => ms.reduce((s, m) => s + (m[k] || 0), 0);
   const sleep = l.sleep_start && l.sleep_end ? sleepHours(l.sleep_start, l.sleep_end) : l.sleep_h;
   // Day total = what the iPhone counted + the treadmill steps it did not count (the server keeps them apart, v44).
@@ -440,7 +457,7 @@ export function restRank(day) {
   return n;
 }
 export function dayScore(day) {
-  const t = targets(), S = daySupplies(day), l = S.log || {};
+  const t = targetsOn(day), S = daySupplies(day), l = S.log || {};
   const complete = isCompleteDay(day);
   const c = {};
   if (complete && S.protein.v != null) c.protein = { s: ramp(S.protein.v, t.protein_lo * 0.5, t.protein_lo), v: S.protein.v };
@@ -510,3 +527,111 @@ export function weekReport(start = weekStart()) {
   });
   return { start, days, avg, scoredDays: scored.length, domains };
 }
+
+// ---------- his real hours (v45) ----------
+// Median wake-up time over the last 14 logged nights, in minutes. Needs 5 nights; otherwise null.
+// The morning card follows it instead of a fixed early hour.
+export function wakeMinutes(day = iso()) {
+  const xs = store.logs.filter(l => l.sleep_end && l.day <= day && daysBetween(l.day, day) <= 14)
+    .map(l => { const [h, m] = l.sleep_end.split(':').map(Number); return h * 60 + m; }).sort((a, b) => a - b);
+  if (xs.length < 5) return null;
+  return xs.length % 2 ? xs[xs.length >> 1] : Math.round((xs[xs.length / 2 - 1] + xs[xs.length / 2]) / 2);
+}
+// Until when the morning card stays: four hours after his usual wake-up, between 13:00 and 16:00.
+export const morningEnd = () => Math.max(13 * 60, Math.min(16 * 60, (wakeMinutes() ?? 9 * 60) + 240));
+
+// ---------- weekly step budget (v45) ----------
+// The daily goal ×7, Sunday to Saturday. A long walk is measured from his own days: the typical day with a walk or run of
+// 5 km or more, minus the typical day without one.
+export function weekSteps(day = iso()) {
+  const goal = targets().steps, start = weekStart(day), dow = daysBetween(start, day), left = 7 - dow;
+  const st = (d) => daySupplies(d).steps.v;
+  let done = 0; for (let i = 0; i <= dow; i++) done += st(shiftDay(start, i)) || 0;
+  const med = (a) => { const b = [...a].sort((x, y) => x - y), n = b.length; return n ? (n % 2 ? b[n >> 1] : (b[n / 2 - 1] + b[n / 2]) / 2) : null; };
+  const longOn = (d) => store.workouts.some(w => w.day === d && w.kind !== 'strength' && Number(w.distance_km) >= 5);
+  const past = [...Array(28)].map((_, i) => shiftDay(day, -(i + 1))).filter(d => st(d) != null);
+  const base = med(past.filter(d => !longOn(d)).map(st)), walkDay = med(past.filter(longOn).map(st));
+  const perWalk = base != null && walkDay != null && past.filter(longOn).length >= 2 && walkDay - base > 2000 ? walkDay - base : null;
+  const budget = goal * 7, rest = Math.max(0, budget - done);
+  const perDay = Math.ceil(rest / left / 100) * 100;
+  // What is still missing after ordinary days, in long walks. More than one walk a day is not a plan: then a realistic end is shown.
+  const extra = Math.max(0, rest - (base || 0) * left), walks = perWalk ? Math.ceil(extra / perWalk - 0.15) : null;
+  // A plan he can actually keep: long walks on up to about 60% of the days left. Above that the full budget is off the table,
+  // and the screen says where the week ends with the realistic number of walks (or with 10,000 a day when no walk data exists).
+  const maxWalks = Math.max(1, Math.ceil(left * 0.6));
+  const realistic = perDay <= 12000 && (walks == null || walks <= maxWalks);
+  const plan = perWalk ? maxWalks : null;
+  const reach = Math.round((perWalk ? done + base * left + perWalk * maxWalks : done + 10000 * left) / 7 / 100) * 100;
+  return { goal, budget, done, rest, left, perDay, perWalk, walks, realistic, plan, reach };
+}
+
+// ---------- muscle balance (v45) ----------
+// Read from his own words: how many exercises each muscle group got in the last days. No reps, no targets.
+// One exercise = one line (or one sentence) that has a detail; a short summary line counts once for every group it names.
+export const MUSCLES = [['chest', 'חזה'], ['back', 'גב ושכמות'], ['shoulders', 'כתפיים'], ['arms', 'ידיים'], ['legs', 'רגליים'], ['core', 'בטן']];
+const MUSCLE_RX = [
+  ['core', /בטן|פלאנק|פלנק|\babs?\b|\bcore\b|plank|crunch/i],
+  ['legs', /רגליים|רגלים|לרגל|סקוו?אט|סקווט|דדליפט|ירכ|שוקיים|תאומים|ישבן|לאנג|\bleg|squat|deadlift|lunge/i],
+  ['back', /הפוכ\S*.*משיכ|לגב|הגב|\sגב|^גב|שכמ|פולי|מתח(?=\s|$|[,.:-])|חתיר|pull ?-?(down|up)|\brow\b|\blat/i],
+  ['chest', /חזה|שכיבות ?ס?ש?מיכה|פרפר|chest|bench|push ?-?up/i],
+  ['arms', /יד(יים)? ק(י)?דמית|יד(יים)? אחורית|אחורית|ידיים(?=\s+(ו|כתפ)|[,.]|$)|ידיי|מקבילים|מרפק|bicep|tricep|curl|\bdips?\b/i],
+  ['shoulders', /כתפ|כפתיים|כפתי|מעל הראש|אגרוף|shoulder|overhead/i]
+];
+const INS_GROUP = { 'חזה': 'chest', 'גב': 'back', 'גב עליון': 'back', 'שכמות': 'back', 'כתפיים': 'shoulders', 'יד קדמית': 'arms', 'יד אחורית': 'arms', 'ידיים': 'arms', 'רגליים': 'legs', 'ישבן': 'legs', 'שוקיים': 'legs', 'בטן': 'core' };
+export function musclesIn(w) {
+  const n = {}; const add = (g) => { n[g] = (n[g] || 0) + 1; };
+  const text = String(w.note || '').replace(/[\u200e\u200f\u202a-\u202e]/g, ' ').replace(/[ \t]+/g, ' ');
+  const lines = text.split(/\n|\. (?=\S)|(?=לאחר מכן|אחר כך|המשכתי|סיימתי)/).map(x => x.trim()).filter(x => x.length > 2);
+  for (const l of lines) {
+    const hits = MUSCLE_RX.filter(([, rx]) => rx.test(l)).map(([g]) => g);
+    if (!hits.length) continue;
+    if (!/\d|חזרות|סטים|כשל/.test(l)) hits.forEach(add); else add(hits[0]);
+  }
+  // Groups the coach recognised in the text and the rules above missed.
+  for (const m of w.insights?.muscles || []) { const g = INS_GROUP[m]; if (g && !n[g]) add(g); }
+  return n;
+}
+export function muscleBalance(day = iso(), span = 14) {
+  const from = shiftDay(day, -(span - 1));
+  const ws = store.workouts.filter(w => w.kind === 'strength' && w.day >= from && w.day <= day);
+  const rows = MUSCLES.map(([k, label]) => ({ k, label, n: 0, last: null }));
+  for (const w of ws) { const n = musclesIn(w); for (const r of rows) if (n[r.k]) { r.n += n[r.k]; if (!r.last || w.day > r.last) r.last = w.day; } }
+  const max = Math.max(1, ...rows.map(r => r.n));
+  const low = ws.length >= 3 ? [...rows].sort((a, b) => a.n - b.n)[0] : null;
+  return { rows, max, sessions: ws.length, span, low: low && low.n <= max * 0.4 ? low : null };
+}
+
+// ---------- the morning status (v45): computed, no AI ----------
+// Where the week stands up to yesterday, and ONE thing for today with a number. Same order of importance as the coach.
+export function morningStatus(day = iso()) {
+  const y = shiftDay(day, -1), t = targets(), start = weekStart(day), n = daysBetween(start, day);
+  const fresh = n === 0, days = [...Array(fresh ? 7 : n)].map((_, i) => shiftDay(day, -(i + 1)));
+  const full = days.filter(isCompleteDay), avg = (f) => full.length ? Math.round(full.reduce((s, d) => s + f(daySupplies(d)), 0) / full.length) : null;
+  const kcal = avg(s => s.kcal.v || 0), protein = avg(s => s.protein.v || 0);
+  const strengthDays = new Set(store.workouts.filter(w => w.kind === 'strength' && days.includes(w.day)).map(w => w.day)).size;
+  const doneToday = store.workouts.some(w => w.kind === 'strength' && w.day === day);
+  const W = weighWeek(day), steps = weekSteps(day), left = 7 - n;
+  const trT = store.calc?.trend?.weekly_change_pct, rate = store.calc?.target_rate_pct;
+  const M = muscleBalance(day);
+  const needS = Math.max(0, 3 - (fresh ? 0 : strengthDays) - (doneToday ? 1 : 0));
+  const r5 = (v) => Math.round(v / 5) * 5, r50 = (v) => Math.round(v / 50) * 50;
+  let act;
+  if (W.due) act = { k: 'weight', title: 'שקילה, לפני האוכל', text: W.missing > W.left ? `השבוע ${W.done}. ליעד של ${W.per} כבר לא תגיע, אבל כל שקילה מחדדת את החישוב של ראשון.` : `השבוע ${W.done} מתוך ${W.per}. בלי היום לא תגיע ל־${W.per}.` };
+  else if (!fresh && full.length && protein < t.protein_lo) {
+    const need = Math.min(t.protein_hi + 20, Math.max(t.protein_lo, r5((t.protein_lo * 7 - protein * n) / left)));
+    act = { k: 'protein', title: `${need} ג׳ חלבון היום`, text: `הממוצע השבוע ${protein}, מתחת ל־${t.protein_lo}. 40 ג׳ כבר בארוחה הראשונה עושים את רוב העבודה.` };
+  } else if (!fresh && needS > 0 && needS >= left - 1) {
+    act = { k: 'train', title: needS === 1 ? 'נשאר אימון כוח אחד' : `נשארו ${needS} אימוני כוח`, text: `ועד שבת נשארו ${left} ימים.${M.low ? ` הכי פחות עבודה בשבועיים האחרונים: ${M.low.label}.` : ''}` };
+  } else if (!fresh && full.length >= 2 && kcal > t.kcal_hi + 100) act = { k: 'kcal', title: `להישאר סביב ${fmt(t.kcal_lo)} קלוריות`, text: `הממוצע השבוע ${fmt(kcal)}, מעל הטווח. החלק הנמוך של הטווח מספיק, בלי לרדת ממנו.` };
+  else if (!fresh && full.length >= 2 && kcal < t.kcal_lo - 100) act = { k: 'kcal', title: `לא לרדת מ־${fmt(t.kcal_lo)} קלוריות`, text: `הממוצע השבוע ${fmt(kcal)}, מתחת לטווח. אכילה נמוכה מדי פוגעת בשריר ובאימון.` };
+  else if (steps.perDay > t.steps * 1.1) act = steps.realistic
+    ? { k: 'steps', title: `${fmt(steps.perDay)} צעדים ביום עד שבת`, text: steps.walks > 0 ? `זה בערך ${steps.walks === 1 ? 'הליכה ארוכה אחת' : `${steps.walks} הליכות ארוכות`} מעבר לתנועה הרגילה שלך.` : 'ככה נסגר תקציב הצעדים של השבוע.' }
+    : { k: 'steps', title: steps.plan ? (steps.plan === 1 ? 'הליכה ארוכה אחת עד שבת' : `${steps.plan} הליכות ארוכות עד שבת`) : '10,000 צעדים ביום עד שבת', text: `תקציב הצעדים המלא כבר לא ריאלי. ככה השבוע יסתיים בממוצע ${fmt(steps.reach)} ביום.` };
+  else if (needS > 0) act = { k: 'train', title: needS === 1 ? 'נשאר אימון כוח אחד השבוע' : `${needS} אימוני כוח השבוע`, text: `בימים שתבחר.${M.low ? ` כדאי להתחיל ב${M.low.label}.` : ''}` };
+  else act = { k: 'ok', title: 'להמשיך בדיוק ככה', text: 'כל התחומים במסלול השבוע.' };
+  return { y, score: dayScore(y), fresh, days: days.length, full: full.length, kcal, protein, strength: strengthDays, weigh: W, steps, t,
+    kState: kcal == null ? null : kcal > t.kcal_hi || kcal < t.kcal_lo ? (Math.min(Math.abs(kcal - t.kcal_hi), Math.abs(kcal - t.kcal_lo)) <= 100 ? 'near' : 'off') : 'ok',
+    pState: protein == null ? null : protein >= t.protein_lo ? 'ok' : protein >= t.protein_lo - 15 ? 'near' : 'off',
+    rate: trT != null ? { now: Number(trT), goal: Number(rate) || 0.75 } : null, act };
+}
+const fmt = (n) => Math.round(n).toLocaleString('en-US');

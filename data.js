@@ -5,7 +5,7 @@ import { iso, shiftDay, endedAt, hhmmOf } from './ui.js';
 export const store = {
   calc: null,
   userId: null, settings: null, logs: [], measurements: [], meals: [], fixedMeals: [],
-  workouts: [], notes: [], briefings: [], photos: [], drafts: [], fixedWorkouts: [], loaded: false
+  workouts: [], notes: [], briefings: [], photos: [], drafts: [], fixedWorkouts: [], targetHistory: [], loaded: false
 };
 const listeners = new Set();
 let lastSig = '';
@@ -15,7 +15,7 @@ const emit = () => listeners.forEach(fn => { try { fn(store); } catch (e) { cons
 export async function loadAll(userId) {
   store.userId = userId;
   const since = shiftDay(iso(), -120);
-  const [st, lg, ms, ml, fx, wk, nt, br, ph, dr, fw] = await Promise.all([
+  const [st, lg, ms, ml, fx, wk, nt, br, ph, dr, fw, th] = await Promise.all([
     sb.from('settings').select('*').maybeSingle(),
     sb.from('daily_logs').select('*').gte('day', since).order('day'),
     sb.from('measurements').select('*').order('measured_on'),
@@ -26,12 +26,13 @@ export async function loadAll(userId) {
     sb.from('briefings').select('*').order('week_start', { ascending: false }).order('created_at', { ascending: false }).limit(8),
     sb.from('progress_photos').select('*').order('taken_on', { ascending: false }),
     sb.from('meal_drafts').select('*').order('day').order('created_at'),
-    sb.from('fixed_workouts').select('*').eq('active', true).order('sort').order('name')
+    sb.from('fixed_workouts').select('*').eq('active', true).order('sort').order('name'),
+    sb.from('target_history').select('from_day, targets').order('from_day')
   ]);
   const err = [st, lg, ms, ml, fx, wk, nt, br, ph].find(r => r.error);
   if (err) throw err.error;
-  // The two v43 tables never block the app: if they are missing or fail, the rest loads as before.
-  const sig = JSON.stringify([st, lg, ms, ml, fx, wk, nt, br, ph, dr, fw].map(r => r.data));
+  // The v43 tables and target_history (v45) never block the app: if they are missing or fail, the rest loads as before.
+  const sig = JSON.stringify([st, lg, ms, ml, fx, wk, nt, br, ph, dr, fw, th].map(r => r.data));
   if (store.loaded && sig === lastSig) return;
   lastSig = sig;
   store.settings = st.data || { goals: {}, targets: {} };
@@ -41,6 +42,7 @@ export async function loadAll(userId) {
   store.fixedMeals = fx.data.map(m => ({ ...m, kcal: num(m.kcal), protein: num(m.protein), carbs: num(m.carbs), fat: num(m.fat), fiber: num(m.fiber), veg_g: num(m.veg_g) }));
   store.workouts = wk.data; store.notes = nt.data; store.briefings = br.data; store.photos = ph.data;
   store.drafts = dr.error ? [] : dr.data; store.fixedWorkouts = fw.error ? [] : fw.data;
+  store.targetHistory = th.error ? [] : th.data;
   loadCalc();
   store.loaded = true;
   emit();
@@ -122,6 +124,14 @@ export async function addMeasurement(m) {
   store.measurements.push({ ...data, waist_cm: num(data.waist_cm), lower_belly_cm: num(data.lower_belly_cm), neck_cm: num(data.neck_cm), weight_kg: num(data.weight_kg) });
   store.measurements.sort((a, b) => a.measured_on.localeCompare(b.measured_on) || a.take - b.take);
   emit(); loadCalc(); return data;
+}
+// Correct a past measurement. The old value stays in the note, so nothing is lost.
+export async function fixMeasurement(id, patch) {
+  const m = store.measurements.find(x => x.id === id); if (!m) throw new Error('missing');
+  const { data, error } = await sb.from('measurements').update(patch).eq('id', id).eq('user_id', store.userId).select().single();
+  if (error) throw error;
+  Object.assign(m, { ...data, waist_cm: num(data.waist_cm), lower_belly_cm: num(data.lower_belly_cm), neck_cm: num(data.neck_cm), weight_kg: num(data.weight_kg) });
+  emit(); loadCalc(); return m;
 }
 // The treadmill steps the iPhone missed are computed by the database after a treadmill workout changes; read them back.
 async function refreshTread(...days) {

@@ -1,13 +1,13 @@
 // Journey — "היום": opens in the world, supplies fill themselves, one "next thing" at a time.
 import { store, patchLog, logFor, mealsFor, addNote, addWorkout } from './data.js';
-import { journeyIndex, daySupplies, weighWeek, goals, targets, sleepHours, lastMeasureDate, REGIONS, isCompleteDay, weekStart } from './engine.js';
+import { journeyIndex, daySupplies, weighWeek, goals, targets, sleepHours, lastMeasureDate, REGIONS, isCompleteDay, weekStart, targetsOn, weekSteps, morningEnd } from './engine.js';
 import { esc, iso, shiftDay, daysBetween, fmtDay, fmtNum, hourNow, sheet, toast, reduced, savedOrder, bindOrderButton, ICON_ORDER } from './ui.js';
 import { openMeals, mealsHtml, slotOf, waitingHtml } from './meals.js';
 import { openMeasure } from './measure.js';
 import { openTraining } from './training.js';
 import { eveningHtml, bindEvening } from './evening.js';
 import { pushState, enablePush } from './push.js';
-import { summaryHtml, weekRowHtml, bindDaily } from './daily.js';
+import { summaryHtml, morningHtml, weekRowHtml, bindDaily } from './daily.js';
 import { mixStrip } from './mix.js';
 
 let day = iso();
@@ -62,7 +62,11 @@ export function renderToday(view, { go }) {
 
     ${top}
 
+    ${day === today ? replyHtml() : ''}
+
     ${sumHtml(day, today)}
+
+    ${day === today ? questionHtml(brief, mid) : ''}
 
     ${eveningHtml(day)}
 
@@ -79,7 +83,7 @@ export function renderToday(view, { go }) {
       <div class="card-h"><h2>מה אכלת ${day === today ? 'היום' : ''}</h2>${meals.length ? `<span class="muted small"><span class="num">${fmtNum(S.kcal.v)}</span> קק״ל · <span class="num">${fmtNum(S.protein.v)}</span> ג׳ חלבון</span>` : ''}</div>
       ${mixStrip(day)}
       ${mealsHtml(day, meals)}
-      <p class="muted small target-line">יעד: <span class="num">${targets().kcal_lo}–${targets().kcal_hi}</span> קק״ל · <span class="num">${targets().protein_lo}</span>+ ג׳ חלבון</p>
+      <p class="muted small target-line">יעד: <span class="num">${targetsOn(day).kcal_lo}–${targetsOn(day).kcal_hi}</span> קק״ל · <span class="num">${targetsOn(day).protein_lo}</span>+ ג׳ חלבון</p>
     </section>
 
     ${isNew(mid) ? '' : midCard}
@@ -103,8 +107,10 @@ export function renderToday(view, { go }) {
   view.querySelector('[data-qa="train"]').onclick = () => openTrainingFor(day);
   view.querySelector('[data-qa="note"]').onclick = openNote;
   view.querySelector('[data-qa="measure"]').onclick = () => openMeasure();
+  view.querySelector('[data-reply-ok]')?.addEventListener('click', () => { try { localStorage.setItem('journey.repliesSeen', new Date().toISOString()); } catch {} rerender(); });
   bindEvening(view, day, { openMeals, openTrain: openTrainingFor, rerender: () => renderToday(view, { go }) });
   bindDaily(view, { openDay: (d) => { day = d; renderToday(view, { go }); window.scrollTo(0, 0); } });
+  bindQuestion(view, [brief, mid]);
   pushNudge(view);
   boardFeedback(view);
 }
@@ -146,11 +152,13 @@ async function pushNudge(view) {
   };
 }
 
-// Daily summary: the viewed day when looking back; on today, yesterday's summary from midnight until 08:30.
+// Daily summary: the viewed day when looking back. On today: yesterday's summary from midnight to 05:00 (before he sleeps),
+// then the morning card until four hours after his usual wake-up.
 function sumHtml(d, today) {
   if (d !== today) return summaryHtml(d, { title: 'סיכום היום' });
   const n = new Date(), m = n.getHours() * 60 + n.getMinutes();
-  if (m < 8 * 60 + 30) return summaryHtml(shiftDay(today, -1), { title: 'סיכום אתמול' });
+  if (m < 5 * 60) return summaryHtml(shiftDay(today, -1), { title: 'סיכום אתמול' });
+  if (m < morningEnd()) return morningHtml(today);
   return '';
 }
 function greeting() { const h = hourNow(); return h < 5 ? 'לילה טוב' : h < 12 ? 'בוקר טוב' : h < 17 ? 'צהריים טובים' : h < 21 ? 'ערב טוב' : 'לילה טוב'; }
@@ -178,7 +186,7 @@ function tile(key, { title, value, status, state, p = null, wide = false }) {
 }
 
 function boardHtml(d, S) {
-  const t = targets(), l = S.log || {}, isToday = d === iso(), h = hourNow();
+  const t = targetsOn(d), l = S.log || {}, isToday = d === iso(), h = hourNow();
   const lastM = lastMeasureDate();
   const tiles = [];
   // Due on today's board whenever this week (Sunday to Saturday) has no measurement yet.
@@ -189,7 +197,7 @@ function boardHtml(d, S) {
     : { title: 'שינה', value: 'מתי נרדמת?', status: 'שתי שעות, וזהו', state: 'todo' } });
   const steps = S.steps.v;
   tiles.push({ k: 'steps', o: { title: 'צעדים', value: steps != null ? `<span class="num">${fmtNum(steps)}</span>` : '—',
-    status: S.steps.tread ? `מזה <span class="num">${fmtNum(S.steps.tread)}</span> מההליכון` : S.activity.km != null ? `<span class="num">${fmtNum(S.activity.km, 1)}</span> ק״מ` : (isToday ? 'מתמלא לבד בלילה' : 'לא נקלט'),
+    status: isToday && steps != null && steps < t.steps ? budgetLine(d) : S.steps.tread ? `מזה <span class="num">${fmtNum(S.steps.tread)}</span> מההליכון` : S.activity.km != null ? `<span class="num">${fmtNum(S.activity.km, 1)}</span> ק״מ` : (isToday ? 'מתמלא לבד בלילה' : 'לא נקלט'),
     state: steps != null ? (steps >= t.steps ? 'done' : 'auto') : 'auto', p: steps != null ? steps / t.steps : 0 } });
   tiles.push({ k: 'protein', o: { title: 'חלבון', value: `<span class="num">${fmtNum(S.protein.v || 0)}</span><small> / ${t.protein_lo} ג׳</small>`,
     status: S.meals ? (S.protein.v >= t.protein_lo ? 'ביעד' : `חסרים <span class="num">${fmtNum(t.protein_lo - (S.protein.v || 0))}</span> ג׳`) : 'מתמלא מהאוכל', state: S.protein.v >= t.protein_lo ? 'done' : 'auto', p: (S.protein.v || 0) / t.protein_lo } });
@@ -217,7 +225,7 @@ function boardHtml(d, S) {
     tiles.push({ k: 'weight', o: { title: 'שקילה', value: `<span class="num">${fmtNum(l.weight_kg, 1)}</span> ק״ג`, status: `נרשם · ${wkLine}`, state: 'done' } });
   else if (isToday)
     tiles.push({ k: 'weight', o: WW.due
-      ? { title: 'שקילה', value: 'תיעוד שקילה', status: `${wkLine} · היום צריך כדי להגיע ל־<span class="num">${WW.per}</span>`, state: 'todo' }
+      ? { title: 'שקילה', value: 'תיעוד שקילה', status: WW.missing > WW.left ? `${wkLine} · כל שקילה עוזרת` : `${wkLine} · היום צריך כדי להגיע ל־<span class="num">${WW.per}</span>`, state: 'todo' }
       : { title: 'שקילה', value: 'תיעוד שקילה', status: WW.missing ? `${wkLine} · בבוקר, לפני אוכל` : `${wkLine} · ההתחייבות נסגרה`, state: 'auto', optional: true } });
   const tasks = tiles.filter(x => ['sleep', 'water', 'train', 'creatine', 'weight', 'measure'].includes(x.k) && !x.o.optional);
   const done = tasks.filter(x => x.o.state === 'done').length;
@@ -229,6 +237,22 @@ function boardHtml(d, S) {
     <div class="tiles" data-tiles>${tiles.map(x => tile(x.k, x.o)).join('')}</div>
     <div class="order-bar in-card"><button class="order-btn" data-order-tiles>${ICON_ORDER}<span>סידור הכרטיסים</span></button></div>
   </section>`;
+}
+
+// Steps tile: what is left of the week's budget, per remaining day.
+function budgetLine(d) {
+  const w = weekSteps(d);
+  if (!w.rest) return 'תקציב השבוע הושלם';
+  return w.realistic ? `לשבוע: עוד <span class="num">${fmtNum(w.perDay)}</span> ביום` : w.plan ? `לשבוע: ${w.plan === 1 ? 'הליכה ארוכה' : `<span class="num">${w.plan}</span> הליכות ארוכות`}` : 'לתקציב השבועי, לחיצה';
+}
+function budgetBox(d) {
+  const w = weekSteps(d), p = Math.min(100, Math.round(w.done / w.budget * 100));
+  const walks = w.walks > 0 && w.walks <= w.left ? ` זה בערך ${w.walks === 1 ? 'הליכה ארוכה אחת' : `<b class="num">${w.walks}</b> הליכות ארוכות`}, מעבר לתנועה הרגילה שלך.` : '';
+  return `<div class="bud"><div class="bud-h"><b>התקציב השבועי</b><span class="muted small"><span class="num">${fmtNum(w.done)}</span> מתוך <span class="num">${fmtNum(w.budget)}</span></span></div>
+    <div class="bud-bar"><i style="--w:${p}%"></i></div>
+    <p class="small">${!w.rest ? 'הושלם. כל צעד מכאן הוא בונוס.' : w.realistic ? `נשארו <b class="num">${fmtNum(w.rest)}</b>, כלומר <b class="num">${fmtNum(w.perDay)}</b> ליום ב${w.left === 1 ? 'יום שנשאר' : `־<span class="num">${w.left}</span> הימים שנשארו`}.${walks}`
+      : `כדי להשלים צריך <span class="num">${fmtNum(w.perDay)}</span> ביום${w.walks ? `, כלומר <span class="num">${w.walks}</span> הליכות ארוכות ב־<span class="num">${w.left}</span> ימים` : ''}, וזה לא ריאלי. ${w.plan ? (w.plan === 1 ? 'הליכה ארוכה אחת תסיים' : `<b class="num">${w.plan}</b> הליכות ארוכות יסיימו`) : '<b class="num">10,000</b> ביום יסיימו'} את השבוע בממוצע <b class="num">${fmtNum(w.reach)}</b>.`}</p>
+    ${w.perWalk ? `<p class="muted small">יום עם הליכה ארוכה מוסיף אצלך בערך <span class="num">${fmtNum(Math.round(w.perWalk / 100) * 100)}</span> צעדים, לפי 28 הימים האחרונים.</p>` : ''}</div>`;
 }
 
 function tileAction(k, el) {
@@ -291,6 +315,7 @@ function openSupply(key) {
     const s = sheet(`<h2>צעדים</h2><p class="muted small">מתמלאים לבד כל לילה מאפליקציית הבריאות, דרך קיצור הדרך. אפשר גם לתקן ידנית.</p>
       <div class="inline-in"><input class="num-in num" inputmode="numeric" value="${l.steps ?? ''}" placeholder="—" data-v><span>צעדים${daySupplies(day).steps.tread ? ' שהאייפון ספר' : ''}</span></div>
       ${treadBox(daySupplies(day).steps)}
+      ${day === iso() ? budgetBox(day) : ''}
       <p class="muted small">היעד: <span class="num">8,000–10,000</span> ביום. מעבר לזה התועלת הבריאותית מתיישרת.</p>
       ${l.distance_km != null || l.active_kcal != null ? `<div class="macro4 three"><div><b class="num">${fmtNum(daySupplies(day).activity.km, 1)}</b><small>ק״מ</small></div><div><b class="num">${fmtNum(l.active_kcal)}</b><small>קק״ל פעילות</small></div><div><b class="num">${fmtNum(l.exercise_min)}</b><small>דקות פעילות</small></div></div>
       <p class="muted small">מאפליקציית הבריאות, כולל הליכות מנייקי. הקלוריות הן הערכה של הטלפון: לא "מחזירים" אותן באוכל. הכיול השבועי כבר מתחשב בכל הפעילות דרך מגמת המשקל.</p>` : ''}
@@ -338,11 +363,15 @@ function midHtml(b) {
 
 function briefHtml(b) {
   const c = b.content || {};
+  // The briefing is a record of Sunday. If the targets moved since (a note he sent, a chat), the live ones are shown, with a word about it.
+  const digits = (x) => String(x || '').replace(/[^\d]/g, ''), T = targets(), liveK = `${fmtNum(T.kcal_lo)}–${fmtNum(T.kcal_hi)}`;
+  const moved = b.week_start === weekStart() && digits(c.kcal) && digits(c.kcal) !== digits(liveK);
+  const cleared = store.calc && !store.calc.error && !(store.calc.guards || []).some(g => g.key !== 'outlier');
   const list = (a) => Array.isArray(a) && a.length ? `<ul>${a.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
   return `<div class="brief-body">
     ${c.summary ? `<p>${esc(c.summary)}</p>` : ''}
     ${c.insights ? `<h4>תובנות מהנתונים שלך</h4>${list(c.insights)}` : ''}
-    ${c.kcal ? `<div class="brief-targets"><div><span class="num">${esc(c.kcal)}</span><small>קק״ל ביום</small></div><div><span class="num">${esc(c.protein || '')}</span><small>ג׳ חלבון</small></div></div>` : ''}
+    ${c.kcal ? `<div class="brief-targets"><div><span class="num">${esc(moved ? liveK : c.kcal)}</span><small>קק״ל ביום</small></div><div><span class="num">${esc(c.protein || '')}</span><small>ג׳ חלבון</small></div></div>${moved ? `<p class="muted small">היעד עודכן אחרי שהתדריך נכתב. בתדריך היה <span class="num" style="white-space:nowrap">${esc(c.kcal)}</span>.</p>` : ''}` : ''}
     ${c.training ? `<h4>המלצות אימון לשבוע</h4>${list(c.training)}` : ''}
     ${c.focus ? `<h4>הדגש של השבוע</h4><p>${esc(c.focus)}</p>` : ''}
     ${c.meals ? `<h4>ארוחות מומלצות</h4>${list(c.meals)}` : ''}
@@ -351,20 +380,63 @@ function briefHtml(b) {
     ${c.event_plan ? `<h4>לקראת האירוע</h4>${Array.isArray(c.event_plan) ? list(c.event_plan) : `<p>${esc(c.event_plan)}</p>`}` : ''}
     ${c.shopping ? `<details class="quick"><summary>רשימת קניות לשבוע</summary>${list(c.shopping)}</details>` : ''}
     ${c.why ? `<details class="quick"><summary>למה היעדים האלה</summary><p class="small">${esc(c.why)}</p></details>` : ''}
-    ${c.alert ? `<div class="alert">${esc(c.alert)}</div>` : ''}
+    ${c.alert ? (cleared ? '<p class="muted small">האזהרה שהופיעה בתדריך הזה כבר לא פעילה לפי החישוב המעודכן.</p>' : `<div class="alert">${esc(c.alert)}</div>`) : ''}
     <p class="muted small brief-meta">${b.kind === 'midweek' ? 'בדיקת אמצע שבוע' : 'תדריך שבועי'} · ${esc(new Date(b.created_at).toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'numeric' }))}</p>
   </div>`;
 }
 
+// Every note gets a visible answer: accepted, declined (and why), or waiting, with the day it will be answered.
+const NOTE_ST = { accepted: 'התקבלה', declined: 'נדחתה', waiting: 'ממתינה' };
+function nextCoach() {
+  const n = new Date(), dow = n.getDay(), m = n.getHours() * 60 + n.getMinutes();
+  if (dow === 0 && m < 383) return 'היום'; if (dow === 3 && m < 433) return 'היום';
+  return dow < 3 ? 'ביום רביעי' : 'ביום ראשון';
+}
+const noteHtml = (n) => { const st = NOTE_ST[n.status] ? n.status : n.handled ? 'done' : 'open';
+  return `<div class="note nt ${st}"><div class="nt-h"><small>${esc(new Date(n.created_at).toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' }))}</small><em>${NOTE_ST[n.status] || (n.handled ? 'טופלה' : 'נשלחה')}</em></div>
+    <span>${esc(n.body)}</span>${n.reply ? `<p><b>המאמן:</b> ${bidi(n.reply)}</p>` : !n.handled ? `<p class="muted">תשובה ${nextCoach()} בבוקר</p>` : ''}</div>`; };
+// The coach may ask him one question in a briefing. His answer goes back as a note, and the next briefing reads it.
+const qOf = (b) => { const q = b?.content?.question; return q && typeof q.text === 'string' && q.text.trim() ? { text: q.text.trim().slice(0, 240), options: (Array.isArray(q.options) ? q.options : []).map(x => String(x).slice(0, 60)).filter(Boolean).slice(0, 4) } : null; };
+const Q_PRE = 'תשובה לשאלת המאמן: ';
+function questionHtml(...briefs) {
+  const b = briefs.filter(Boolean).sort((x, y) => y.created_at.localeCompare(x.created_at))[0], q = qOf(b);
+  if (!q || Date.now() - new Date(b.created_at) > 5 * 864e5 || store.notes.some(n => n.body?.startsWith(Q_PRE + q.text))) return '';
+  let no = ''; try { no = localStorage.getItem('journey.qSkip') || ''; } catch {}
+  if (no === b.id) return '';
+  return `<section class="card ask" data-ask="${esc(b.id)}"><div class="card-h"><h2>המאמן שואל</h2><button class="chip-btn" data-ask-no>לדלג</button></div>
+    <p class="ask-q">${bidi(q.text)}</p>
+    ${q.options.length ? `<div class="chips">${q.options.map(o => `<button class="chip" data-ask-o="${esc(o)}">${bidi(o)}</button>`).join('')}</div>` : ''}
+    <div class="ask-w"><input data-ask-t maxlength="300" placeholder="או במילים שלך" aria-label="תשובה למאמן"><button class="btn" data-ask-s>שליחה</button></div></section>`;
+}
+function bindQuestion(view, briefs) {
+  const c = view.querySelector('[data-ask]'); if (!c) return;
+  const b = briefs.find(x => x && x.id === c.dataset.ask), q = qOf(b);
+  const send = async (a) => { a = a.trim(); if (!a) { toast('צריך לכתוב תשובה', true); return; }
+    c.querySelectorAll('button').forEach(x => { x.disabled = true; });
+    try { await addNote({ kind: 'note', body: `${Q_PRE}${q.text}\n${a}`, event_on: null }); document.activeElement?.blur?.(); toast('נשלח. המאמן ישקלל את זה בניתוח הבא'); rerender(); }
+    catch { c.querySelectorAll('button').forEach(x => { x.disabled = false; }); toast('לא נשלח, בדוק רשת', true); } };
+  c.querySelectorAll('[data-ask-o]').forEach(x => x.onclick = () => send(x.dataset.askO));
+  c.querySelector('[data-ask-s]').onclick = () => send(c.querySelector('[data-ask-t]').value);
+  c.querySelector('[data-ask-no]').onclick = () => { try { localStorage.setItem('journey.qSkip', b.id); } catch {} rerender(); };
+}
+// A new answer is shown once on Today, until he opens the notes or closes it.
+function replyHtml() {
+  let seen = ''; try { seen = localStorage.getItem('journey.repliesSeen') || ''; } catch {}
+  const r = store.notes.find(n => n.reply && n.replied_at && new Date(n.replied_at) > new Date(seen || 0) && Date.now() - new Date(n.replied_at) < 4 * 864e5);
+  return r ? `<section class="card reply"><div class="card-h"><h2>המאמן ענה לך</h2><button class="chip-btn" data-reply-ok>קראתי</button></div>
+    <p class="rp-q muted small">${esc(r.body)}</p><p class="rp-a"><em class="${esc(r.status || '')}">${NOTE_ST[r.status] || 'תשובה'}.</em> ${bidi(r.reply)}</p></section>` : '';
+}
+
 function openNote() {
   const recent = store.notes.slice(0, 5);
+  try { localStorage.setItem('journey.repliesSeen', new Date().toISOString()); } catch {}
   const s = sheet(`<h2>הערה למאמן</h2>
     <p class="muted small">המאמן קורא את ההערות בכל תדריך. למשל: "חתונה ביום חמישי", "כואבת הברך", "רוצה שבוע קל", "בא לי לנסות ריצות". "אירוע" עם תאריך מפעיל מצב הכנה בריא לצילומים או אודישן, בלי הורדת מים ובלי רעב.</p>
     <div class="seg small" data-kind><button data-v="note" class="on">הערה</button><button data-v="wish">משאלה</button><button data-v="event">אירוע</button><button data-v="replan">תכנן מחדש</button></div>
     <label class="time-f hidden" data-evwrap><span>תאריך האירוע (צילומים, אודישן)</span><input type="date" data-ev></label>
     <textarea class="ta" rows="4" data-body placeholder="מה חשוב שהמאמן יידע?"></textarea>
     <button class="btn" data-ok>שליחה למאמן</button>
-    ${recent.length ? `<h4 class="mt">אחרונות</h4><div class="notes">${recent.map(n => `<div class="note ${n.handled ? 'handled' : ''}"><span>${esc(n.body)}</span><small>${n.handled ? 'טופל' : 'ממתין לתדריך'}</small></div>`).join('')}</div>` : ''}`);
+    ${recent.length ? `<h4 class="mt">אחרונות</h4><div class="notes">${recent.map(n => noteHtml(n)).join('')}</div>` : ''}`);
   let kind = 'note';
   s.el.querySelectorAll('[data-kind] button').forEach(b => b.onclick = () => { kind = b.dataset.v; s.el.querySelectorAll('[data-kind] button').forEach(x => x.classList.toggle('on', x === b)); s.el.querySelector('[data-evwrap]').classList.toggle('hidden', kind !== 'event'); });
   s.el.querySelector('[data-ok]').onclick = async () => {

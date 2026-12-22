@@ -93,13 +93,15 @@ function weekStretch() {
 function trustCard() {
   const C = data.calc; if (!C?.confidence) return '';
   const w = Number(C.confidence.w) || 0, cd = Number(C.complete_days) || 0, wi = Number(C.weighins) || 0;
+  const R = C.maintenance_range;
   const needD = Math.max(0, 14 - cd), needW = Math.max(0, 8 - wi);
   const miss = [needD ? `עוד <span class="num">${needD}</span> ימים שלמים` : '', needW ? `עוד <span class="num">${needW}</span> שקילות` : ''].filter(Boolean).join(' ו');
   return `<div class="card jm-trust">
     <div class="jm-next-h"><b>דיוק היעדים של המאמן</b><span class="muted small">${esc(C.confidence.label || '')}</span></div>
     <div class="jm-bar"><i style="width:${Math.round(w * 100)}%"></i></div>
     <div class="jm-trust-n small"><span>ימים שלמים <b class="num">${Math.min(cd, 14)}</b>/<span class="num">14</span></span><span>שקילות <b class="num">${Math.min(wi, 8)}</b>/<span class="num">8</span></span></div>
-    <p class="small muted">${miss ? `${miss} בשלושת השבועות האחרונים, והמאמן יקבע יעדים מהגוף שלך ולא מנוסחה. ארבע שקילות בשבוע מספיקות.` : 'המאמן מכייל את היעדים מהנתונים שלך עצמך.'}</p>
+    <p class="small muted">${miss ? `${miss} בשלושת השבועות האחרונים, והמאמן יקבע יעדים מהגוף שלך ולא מנוסחה. ארבע שקילות בשבוע מספיקות.` : R && R.hi - R.lo > 200 ? `הנתונים שלמים, אבל שני חישובים עוד לא מסכימים: השמירה שלך בין <bdi dir="ltr" class="num">${R.lo.toLocaleString('en-US')}–${R.hi.toLocaleString('en-US')}</bdi>. עוד שבועיים של שקילות יצמצמו את הפער.` : 'המאמן מכייל את היעדים מהנתונים שלך עצמך.'}</p>
+    ${C.held ? `<p class="small">יעד הקלוריות מוקפא לבקשתך עד <span class="num">${esc(String(C.hold_until).slice(8, 10))}.${esc(String(C.hold_until).slice(5, 7))}</span>. שומר בטיחות עדיין יכול לשנות אותו.</p>` : ''}
   </div>`;
 }
 

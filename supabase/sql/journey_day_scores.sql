@@ -13,14 +13,18 @@ create or replace function public.journey_day_scores(
   p_user uuid default auth.uid(),
   p_to date default (now() at time zone 'Asia/Jerusalem')::date - 1,
   p_from date default null)
-returns jsonb language sql stable set search_path = public as $$
-with t as (
-  select coalesce((s.targets->>'kcal_lo')::numeric, 2200) kcal_lo, coalesce((s.targets->>'kcal_hi')::numeric, 2400) kcal_hi,
-         coalesce((s.targets->>'protein_lo')::numeric, 140) protein_lo, coalesce((s.targets->>'steps')::numeric, 9000) steps,
-         coalesce((s.targets->>'sleep_h')::numeric, 7.5) sleep_h, coalesce((s.targets->>'water_l')::numeric, 3) water_l
-  from (select 1) one left join settings s on s.user_id = p_user
-), days as (
+returns jsonb language sql stable set search_path = public set jit = off as $$
+with days as (
   select g::date d from generate_series(coalesce(p_from, p_to - 6), p_to, interval '1 day') g
+), t as materialized (
+  -- v45: every day is scored against the targets that were in force that day (target_history), not today's targets
+  select d, coalesce((g->>'kcal_lo')::numeric, 2200) kcal_lo, coalesce((g->>'kcal_hi')::numeric, 2400) kcal_hi,
+         coalesce((g->>'protein_lo')::numeric, 140) protein_lo, coalesce((g->>'steps')::numeric, 9000) steps,
+         coalesce((g->>'sleep_h')::numeric, 7.5) sleep_h, coalesce((g->>'water_l')::numeric, 3) water_l
+  from (select days.d, coalesce(
+      (select h.targets from target_history h where h.user_id = p_user and h.from_day <= days.d order by h.from_day desc limit 1),
+      (select h.targets from target_history h where h.user_id = p_user order by h.from_day limit 1),
+      (select s.targets from settings s where s.user_id = p_user)) g from days) x
 ), m as (
   select (eaten_at at time zone 'Asia/Jerusalem')::date d, count(*) n, sum(coalesce(kcal, 0)) kcal, sum(coalesce(protein, 0)) protein,
     sum(kcal) filter (where fat is not null) fat_kcal, sum(fat * 9) filter (where fat is not null) fat9,
@@ -33,7 +37,7 @@ with t as (
                           when extract(hour from eaten_at at time zone 'Asia/Jerusalem') < 16 then 'lunch' else 'dinner' end) sl,
       sum(coalesce(protein, 0)) p
     from meals where user_id = p_user group by 1, 2) q group by d
-), base as (
+), base as materialized (
   select days.d, l.day_complete, coalesce(m.n, 0) n, m.kcal, m.protein, case when l.steps is null and l.tread_steps is null then null else coalesce(l.steps, 0) + coalesce(l.tread_steps, 0) end steps, l.rest_day, l.trained,
     m.fat_kcal, m.fat9, m.veg_kcal, m.veg, coalesce(ps.hits, 0) hits,
     exists (select 1 from workouts w where w.user_id = p_user and w.day = days.d) has_w,
@@ -45,7 +49,7 @@ with t as (
     case when l.water_ml is not null then l.water_ml::numeric
          when days.d >= date '2026-12-01' and days.d < (now() at time zone 'Asia/Jerusalem')::date then 0 end water
   from days left join daily_logs l on l.user_id = p_user and l.day = days.d left join m on m.d = days.d left join ps on ps.d = days.d
-), c as (
+), c as materialized (
   select b.*, (b.day_complete is not false and ((b.day_complete is true and b.n > 0) or (b.day_complete is null and b.n >= 3))) complete,
     -- credits 0..1 (greatest/least skip NULLs in Postgres, so every ramp is guarded)
     case when b.protein is not null then least(1, greatest(0, (b.protein - t.protein_lo * 0.5) / (t.protein_lo * 0.5))) end c_protein,
@@ -65,8 +69,8 @@ with t as (
       case when b.fat9 / b.fat_kcal <= 0.35 then 1 else greatest(0, 1 - (b.fat9 / b.fat_kcal - 0.35) / 0.10) end end st_fat,
     case when b.kcal > 0 and b.veg_kcal / b.kcal >= 0.6 then least(1, greatest(0, (b.veg - 100) / 300.0)) end st_veg,
     round(100 * b.fat9 / nullif(b.fat_kcal, 0)) fat_pct
-  from base b, t
-), s as (
+  from base b join t on t.d = b.d
+), s as materialized (
   select c.*,
     case when complete and n > 0 then c_protein end p_, case when complete and n > 0 then c_kcal end k_,
     case when complete and n > 0 and d >= date '2026-12-02' then

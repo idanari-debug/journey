@@ -1,7 +1,7 @@
 // Journey — weekly measurement, guided step by step, with a repeat request when a number looks off.
-import { addMeasurement } from './data.js';
+import { store, addMeasurement, fixMeasurement } from './data.js';
 import { weekly, journeyIndex, weightTrend } from './engine.js';
-import { esc, iso, shiftDay, fmtNum, sheet, toast } from './ui.js';
+import { esc, iso, shiftDay, fmtNum, fmtDay, sheet, toast } from './ui.js';
 import { showObservation } from './observe.js';
 import { measureFig } from './measure-fig.js';
 
@@ -24,7 +24,9 @@ export function openMeasure() {
     box.innerHTML = `<h2>המדידה השבועית</h2>
       <ul class="check-list"><li>בוקר, אחרי שירותים, לפני אוכל ושתייה</li><li>בלי חולצה, מול מראה</li><li>אותו מטר רך בכל שבוע</li></ul>
       <p class="muted small">שלוש מדידות, ואחריהן שאלה אחת על האנרגיה. אם מספר ייראה חריג, האפליקציה תבקש למדוד אותו שוב.</p>
-      <button class="btn" data-n>מתחילים</button>`;
+      <button class="btn" data-n>מתחילים</button>
+      ${store.measurements.length ? '<button class="link" data-fix>תיקון מדידה קודמת</button>' : ''}`;
+    box.querySelector('[data-fix]')?.addEventListener('click', () => { s.close(); setTimeout(openFix, 280); });
     box.querySelector('[data-n]').onclick = () => { i = 0; step(); };
   };
 
@@ -62,25 +64,28 @@ export function openMeasure() {
     fin.onclick = () => { if (energy) review(); };
   };
 
+  const again = {}; // answers to "measure again": a number, or null when he kept the first one
   const review = () => {
-    // A jump of more than 1.5 cm in a week is more likely a measuring difference than a real change.
-    const odd = prev && [['waist_cm', 'waist'], ['lower_belly_cm', 'belly']].filter(([k, p]) => vals[k] != null && prev[p] != null && Math.abs(vals[k] - prev[p]) > 1.5);
-    if (odd && odd.length) {
-      const [k] = odd[0]; const st = STEPS.find(x => x.key === k);
+    // A jump of more than 1.5 cm in a week is more likely a measuring difference than a real change. The neck hardly moves,
+    // and one centimetre of it shifts the lean-mass estimate by half a kilo, so there 1 cm is already worth a second look.
+    const odd = prev ? [['waist_cm', 'waist', 1.51], ['lower_belly_cm', 'belly', 1.51], ['neck_cm', 'neck', 1]].filter(([k, p, lim]) => !(k in again) && vals[k] != null && prev[p] != null && Math.abs(vals[k] - prev[p]) >= lim) : [];
+    if (odd.length) {
+      const [k, pk] = odd[0]; const st = STEPS.find(x => x.key === k), neck = k === 'neck_cm';
       box.innerHTML = `<h2>רגע, בוא נוודא</h2>
-        <p>${st.title}: <span class="num">${fmtNum(vals[k], 1)}</span> לעומת <span class="num">${fmtNum(prev[k === 'waist_cm' ? 'waist' : 'belly'], 1)}</span> בשבוע שעבר. שינוי של יותר מ-1.5 ס״מ בשבוע הוא לרוב הבדל במדידה.</p>
+        <p>${st.title}: <span class="num">${fmtNum(vals[k], 1)}</span> לעומת <span class="num">${fmtNum(prev[pk], 1)}</span> במדידה הקודמת. ${neck ? 'הצוואר כמעט לא משתנה, וסנטימטר אחד מזיז את אחוז השומן. המטר צריך לשבת ממש מתחת לגרוגרת, לא קרוב לכתפיים.' : 'שינוי של יותר מ-1.5 ס״מ בשבוע הוא לרוב הבדל במדידה.'}</p>
         <p class="muted small">מודדים שוב באותה נקודה. האפליקציה תשמור את הממוצע של שתי המדידות.</p>
         <div class="inline-in big"><input class="num-in num" inputmode="decimal" data-r aria-label="מדידה חוזרת"><span>ס״מ</span></div>
-        <div class="btn-row"><button class="btn" data-ok>שמירה עם המדידה החוזרת</button><button class="btn ghost" data-keep>המספר נכון</button></div>`;
+        <div class="btn-row"><button class="btn" data-ok>המשך עם המדידה החוזרת</button><button class="btn ghost" data-keep>המספר נכון</button></div>`;
       box.querySelector('[data-ok]').onclick = () => {
         const r = Number(box.querySelector('[data-r]').value.replace(',', '.'));
         if (!(r >= st.min && r <= st.max)) { toast('מספר לא תקין', true); return; }
-        save({ [k]: Math.round(r * 10) / 10 });
+        again[k] = Math.round(r * 10) / 10; review();
       };
-      box.querySelector('[data-keep]').onclick = () => save(null);
+      box.querySelector('[data-keep]').onclick = () => { again[k] = null; review(); };
       return;
     }
-    save(null);
+    const rep = Object.fromEntries(Object.entries(again).filter(([, v]) => v != null));
+    save(Object.keys(rep).length ? rep : null);
   };
 
   let saving = false;
@@ -106,4 +111,31 @@ export function openMeasure() {
     }
   };
   intro();
+}
+
+// Correct a past measurement: pick a date, change a number. The old value is kept in the note.
+const FIELDS = [['waist_cm', 'מותניים', 50, 160], ['lower_belly_cm', 'בטן תחתונה', 50, 170], ['neck_cm', 'צוואר', 25, 60]];
+function openFix() {
+  const list = [...store.measurements].filter(m => FIELDS.some(([k]) => m[k] != null)).reverse().slice(0, 8);
+  const s = sheet(`<h2>תיקון מדידה קודמת</h2><p class="muted small">אם מדדת בנקודה הלא נכונה, מתקנים כאן. כל החישובים מתעדכנים, והמספר הישן נשמר בהערה.</p>
+    <div class="mfix">${list.map(m => `<div class="mfix-r" data-id="${esc(m.id)}"><b>${esc(fmtDay(m.measured_on, { day: 'numeric', month: 'long' }))}${m.take > 1 ? ' · מדידה חוזרת' : ''}</b>
+      <div class="mfix-g">${FIELDS.map(([k, l]) => `<label><span>${l}</span><input class="num" inputmode="decimal" data-k="${k}" value="${m[k] ?? ''}" placeholder="—"></label>`).join('')}</div>
+      <button class="btn hidden" data-sv>שמירת התיקון</button></div>`).join('')}</div>`);
+  s.el.querySelectorAll('.mfix-r').forEach(row => {
+    const m = list.find(x => x.id === row.dataset.id), sv = row.querySelector('[data-sv]');
+    const read = () => { const p = {}, was = []; for (const [k, l, lo, hi] of FIELDS) {
+      const raw = row.querySelector(`[data-k="${k}"]`).value.trim().replace(',', '.');
+      const v = raw === '' ? null : Math.round(Number(raw) * 10) / 10;
+      if (v === (m[k] ?? null)) continue;
+      if (v != null && !(v >= lo && v <= hi)) return { bad: l };
+      p[k] = v; was.push(`${l} ${m[k] ?? 'ריק'}`);
+    } return { p, was }; };
+    row.addEventListener('input', () => { const r = read(); sv.classList.toggle('hidden', !r.bad && !Object.keys(r.p).length); });
+    sv.onclick = async () => {
+      const r = read(); if (r.bad) { toast(`${r.bad}: מספר לא תקין לס״מ`, true); return; }
+      sv.disabled = true;
+      try { await fixMeasurement(m.id, { ...r.p, note: [m.note, `תוקן ב-${iso()}, לפני כן: ${r.was.join(', ')}`].filter(Boolean).join(' · ') }); s.close(); toast('המדידה תוקנה והחישוב התעדכן'); }
+      catch { sv.disabled = false; toast('לא נשמר. בדוק רשת', true); }
+    };
+  });
 }

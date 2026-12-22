@@ -1,6 +1,6 @@
 // Journey — daily summary: the score of a day, its week, and a sheet to browse past weeks and days.
 // All numbers come from engine.js (dayScore / weekReport). This file only shows them.
-import { dayScore, weekReport, weekStart, SCORE_W, SCORE_LABEL, structureSummary } from './engine.js';
+import { dayScore, weekReport, weekStart, SCORE_W, SCORE_LABEL, structureSummary, morningStatus } from './engine.js';
 import { esc, iso, shiftDay, fmtDay, fmtNum, sheet } from './ui.js';
 
 const DOW = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
@@ -28,7 +28,30 @@ function dots(start, selected) {
       <b class="num">${d.future ? '' : now ? '•' : d.partial ? 'ח' : d.score}</b><small>${DOW[i]}</small></button>`; }).join('')}</div>`;
 }
 
-// The card at the top of Today: yesterday until 08:30, today from 21:00, or the day being viewed.
+// The morning card (v45): how yesterday ended, where the week stands, one thing for today. Shown when he is up, not at a
+// fixed early hour. Everything is computed (morningStatus); no AI, no Claude usage.
+export function morningHtml(day) {
+  const M = morningStatus(day), d = M.score, n = (v, x = 0) => `<span class="num">${fmtNum(v, x)}</span>`;
+  const cell = (label, value, sub, st) => `<div class="mo-c ${st || ''}"><small>${label}</small><b>${value}</b><span>${sub}</span></div>`;
+  const y = d.partial
+    ? '<div class="mo-y"><b>אתמול עוד לא נסגר</b><span class="muted small">הציון יופיע אחרי הסגירה. השאלה מחכה ממש כאן מתחת.</span></div>'
+    : `<div class="mo-y"><b>אתמול</b><span class="small"><span class="up">חזק:</span> ${esc(d.strong)}</span>${d.fix ? `<span class="small"><span class="acc">לשפר:</span> ${esc(d.fix.split('. ')[0])}</span>` : ''}</div>`;
+  const s = M.steps, wk = M.fresh ? '7 הימים האחרונים' : 'השבוע עד עכשיו';
+  return `<section class="card morning" data-sum="${M.y}">
+    <div class="card-h"><h2>הבוקר שלך</h2>${M.rate ? `<span class="muted small">קצב <bdi dir="ltr" class="num">${M.rate.now > 0 ? '+' : ''}${M.rate.now.toFixed(1)}%</bdi> בשבוע</span>` : ''}</div>
+    <div class="ds-row">${ring(d.partial ? null : d.score, 58)}${y}</div>
+    <div class="mo-act"><small>הדבר האחד להיום</small><b>${esc(M.act.title)}</b><p>${esc(M.act.text)}</p></div>
+    <div class="mo-h muted small">${wk}</div>
+    <div class="mo-g">
+      ${cell('קלוריות', M.kcal == null ? '—' : n(M.kcal), M.kcal == null ? 'אין ימים שלמים' : `<bdi dir="ltr" class="num">${fmtNum(M.t.kcal_lo)}–${fmtNum(M.t.kcal_hi)}</bdi>`, M.kState)}
+      ${cell('חלבון', M.protein == null ? '—' : `${n(M.protein)} ג׳`, `יעד <span class="num">${M.t.protein_lo}</span>+`, M.pState)}
+      ${cell('אימוני כוח', `<bdi dir="ltr" class="num">${M.strength}/3</bdi>`, M.strength >= 3 ? 'הושלם' : M.fresh ? 'ב־7 ימים' : 'עד שבת', M.strength >= 3 ? 'ok' : '')}
+      ${cell('צעדים', n(s.done), `מתוך <span class="num">${fmtNum(s.budget)}</span>`, '')}
+    </div>
+  </section>`;
+}
+
+// The card at the top of Today: yesterday from midnight until 05:00, or the day being viewed.
 export function summaryHtml(day, { title }) {
   const d = dayScore(day);
   if (d.partial) {
@@ -65,7 +88,7 @@ export function weekRowHtml(day) {
 }
 
 export function bindDaily(view, { openDay }) {
-  view.querySelectorAll('.day-sum, .wk-row').forEach(card => {
+  view.querySelectorAll('.day-sum, .morning, .wk-row').forEach(card => {
     card.querySelectorAll('.wk-dot[data-day]').forEach(b => b.onclick = (e) => { e.stopPropagation(); openWeek(b.dataset.day, { openDay }); });
     card.onclick = () => openWeek(card.dataset.sum || iso(), { openDay });
   });

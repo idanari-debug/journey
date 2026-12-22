@@ -57,26 +57,27 @@ async function dueFor(userId: string, L: ReturnType<typeof local>) {
   const meals = (ms || []).filter(m => dayOf(m.eaten_at) === L.day);
   const kcal = meals.reduce((s, m) => s + Number(m.kcal || 0), 0), prot = meals.reduce((s, m) => s + Number(m.protein || 0), 0);
   // Weighing: no fixed days, N per Sunday-Saturday week (default 4). Remind only when today is needed to reach N.
-  if (L.min >= at(7, 30) && L.min < at(11) && log?.weight_kg == null) {
+  // Morning reminders start at 08:30 (his choice, 22.12).
+  if (L.min >= at(8, 30) && L.min < at(11) && log?.weight_kg == null) {
     const per = Number(goals.weigh_per_week) || 4;
     const sun = local(new Date(Date.now() - L.dow * 24 * 3600e3)).day;
     const { count } = await db.from('daily_logs').select('day', { count: 'exact', head: true }).eq('user_id', userId).gte('day', sun).lte('day', L.day).not('weight_kg', 'is', null);
     const missing = Math.max(0, per - (count || 0)), left = 7 - L.dow;
     if (missing > 0 && missing >= left)
-      out.push({ slot: 'weigh', title: 'שקילה', body: `השבוע ${count || 0} מתוך ${per}. בלי היום לא תגיע ל־${per}. לפני אוכל, אחרי שירותים.`, url: '#today' });
+      out.push({ slot: 'weigh', title: 'שקילה', body: missing > left ? `השבוע ${count || 0} מתוך ${per}. כל שקילה מחדדת את החישוב של ראשון. לפני אוכל, אחרי שירותים.` : `השבוע ${count || 0} מתוך ${per}. בלי היום לא תגיע ל־${per}. לפני אוכל, אחרי שירותים.`, url: '#today' });
   }
 
   const last = lastM?.[0]?.measured_on;
   // Yesterday not closed: one gentle morning reminder (the app lets him close it until midnight).
   const yMeals = (ms || []).filter(m => dayOf(m.eaten_at) === Y).length;
-  if (L.min >= at(9) && L.min < at(12) && ylog?.day_complete == null && (yMeals || ylog))
+  if (L.min >= at(8, 45) && L.min < at(12) && ylog?.day_complete == null && (yMeals || ylog))
     out.push({ slot: 'close_y', title: 'אתמול עוד פתוח', body: yMeals ? `נרשמו אתמול ${yMeals} ארוחות. רשמת הכול? אפשר לסגור עד חצות.` : 'אתמול לא נסגר. אפשר להשלים ולסגור עד חצות.', url: '#close' });
   // Watchdog: yesterday's phone data never arrived (the shortcut normally fills it on the first WhatsApp open).
   if (L.min >= at(10) && L.min < at(11) && ylog?.steps == null)
     out.push({ slot: 'sync_y', title: 'נתוני אתמול לא הגיעו', body: 'הצעדים והאימון של אתמול לא נקלטו מהאייפון. פתיחה של וואטסאפ, או הרצה של "ג׳רני אתמול", משלימה אותם.', url: '#today' });
   // Weekly measurement: Sunday morning (and once more on Monday if missed) when this week has no measurement yet.
   const weekSun = local(new Date(Date.now() - L.dow * 24 * 3600e3)).day;
-  if (L.min >= at(9) && L.min < at(12) && L.dow <= 1 && (!last || last < weekSun))
+  if (L.min >= at(8, 30) && L.min < at(12) && L.dow <= 1 && (!last || last < weekSun))
     out.push({ slot: 'measure', title: 'המדידה השבועית', body: 'דקה אחת עם מטר: מותניים ובטן תחתונה. זה מה שמזיז אותך במסלול.', url: '#measure' });
 
   if (L.min >= at(19) && L.min < at(20, 30)) {
@@ -92,7 +93,7 @@ async function dueFor(userId: string, L: ReturnType<typeof local>) {
   // Water: no nagging during the day; one reminder at 23:00 only if the day is under the goal.
   const wGoal = Math.round(Number(T.water_l || 3) * 1000), wNow = Number(log?.water_ml || 0);
   if (L.min >= at(23) && L.min < at(23, 30) && wNow < wGoal)
-    out.push({ slot: 'water', title: 'מים', body: wNow ? `נרשמו ${(wNow / 1000).toFixed(1)} ליטר מתוך ${(wGoal / 1000).toFixed(1)}. אם שתית ולא רשמת, לחיצה ארוכה על כרטיס המים מתקנת.` : `עוד לא נרשמו מים היום. אם שתית, לחיצה על כרטיס המים מוסיפה בקבוק.`, url: '#today' });
+    out.push({ slot: 'water', title: 'מים', body: wNow ? `נרשמו ${(wNow / 1000).toFixed(1)} ליטר מתוך ${(wGoal / 1000).toFixed(1)}. אם שתית ולא רשמת, לחיצה על כרטיס המים מתקנת.` : `עוד לא נרשמו מים היום. אם שתית, לחיצה על כרטיס המים פותחת את הבקבוק.`, url: '#today' });
   if (L.min >= at(21, 30) && L.min < at(23, 30) && log?.day_complete == null)
     out.push({ slot: 'close', title: 'סגירת היום', body: meals.length ? `נרשמו ${meals.length} ארוחות היום. זה הכול? אישור אחד עוזר לכיול להיות מדויק.` : 'עוד לא נרשם אוכל היום. כמה שניות של רישום שומרות על הכיול מדויק.', url: '#close' });
   return out;

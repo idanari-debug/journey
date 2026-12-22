@@ -1,5 +1,5 @@
 // Journey service worker — caches the app shell so it opens instantly and offline.
-const CACHE = 'journey-shell-v44';
+const CACHE = 'journey-shell-v45';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'auth.js', 'today.js', 'data.js', 'engine.js', 'ui.js', 'meals.js', 'measure.js', 'measure-fig.js', 'route.js', 'world.js', 'cards.js', 'settings.js', 'journey.js', 'training.js', 'push.js', 'evening.js', 'observe.js', 'daily.js', 'map.js', 'mix.js', 'lib/gsap.min.js', 'assets/world/1-coast.jpg', 'assets/world/2-hills.jpg', 'assets/world/3-crater.jpg', 'assets/world/4-summit.jpg', 'assets/world/map.webp', 'manifest.webmanifest',
   'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
@@ -9,7 +9,7 @@ self.addEventListener('install', e => {
 
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys()
-    .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
+    .then(keys => Promise.all(keys.filter(k => k.startsWith('journey-') && k !== CACHE).map(k => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 
