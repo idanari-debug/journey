@@ -24,7 +24,7 @@ export const goals = () => {
     weighDays: g.weigh_days || [0, 3, 5]
   };
 };
-export const targets = () => ({ kcal_lo: 2200, kcal_hi: 2400, protein_lo: 140, protein_hi: 170, steps: 9000, sleep_h: 7.5, water_l: 3, bottle_ml: 750, ...(store.settings?.targets || {}) });
+export const targets = () => ({ kcal_lo: 2200, kcal_hi: 2400, protein_lo: 140, protein_hi: 170, steps: 7500, sleep_h: 7.5, water_l: 3, bottle_ml: 750, ...(store.settings?.targets || {}) });
 // The targets that were in force on a given day (v45), so a past day keeps the score it earned when the coach moves the targets.
 // Today, and anything the history does not cover, uses the live targets. Same rule as journey_day_scores in the database.
 export function targetsOn(day) {

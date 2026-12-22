@@ -5,6 +5,7 @@ import { esc, fmtNum, toast } from './ui.js';
 import { signOut } from './auth.js';
 import { STATION_URL } from './meals.js';
 import { pushState, enablePush, disablePush } from './push.js';
+import { bindBackup } from './backup.js';
 
 const DAYS = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
 
@@ -43,11 +44,18 @@ export function renderSettings(view, { go }) {
       <a class="btn ghost" href="${STATION_URL}" target="_blank" rel="noopener">פתיחת תחנת הארוחות</a>
     </section>
     <section class="card">
+      <div class="card-h"><h2>גיבוי</h2></div>
+      <p class="muted small">קובץ אחד עם כל הארוחות, האימונים, המדידות, הימים וההערות. הגלויות לא נכנסות אליו, הן נשארות מוצפנות בענן. הקובץ עצמו לא מוצפן, אז כדאי לשמור אותו במקום פרטי.</p>
+      <button class="btn ghost" data-bk>שמירת גיבוי</button>
+      <button class="link" data-rs>שחזור מקובץ</button><input type="file" accept=".json,application/json" data-rf hidden>
+    </section>
+    <section class="card">
       <div class="card-h"><h2>חשבון</h2></div>
       <p class="muted small">כניסה עם אימות דו-שלבי. הנתונים מוגנים בענן, והתמונות מוצפנות בטלפון.</p>
       <button class="btn ghost" data-out>יציאה מהחשבון</button>
     </section>`;
   view.querySelector('[data-back]').onclick = () => go('today');
+  bindBackup(view);
   paintPush(view);
   view.querySelector('[data-out]').onclick = signOut;
   view.querySelector('[data-plate]').onchange = async (e) => {

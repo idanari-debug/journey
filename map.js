@@ -83,7 +83,7 @@ function weekStretch() {
   ];
   return `<div class="card jm-week">
     <div class="jm-next-h"><b>קטע הדרך של השבוע</b><span class="muted small">${W.avg != null ? `ציון ממוצע <span class="num">${W.avg}</span>` : ''}</span></div>
-    <div class="jm-cps">${cps.map(c => `<div class="jm-cp ${c.v >= c.of ? 'ok' : ''}"><i>${c.v >= c.of ? '<svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg>' : ''}</i><div><b><span class="num">${Math.min(c.v, 7)}</span>/<span class="num">${c.of}</span></b><span>${c.label}</span><small>${c.note}</small></div></div>`).join('')}</div>
+    <div class="jm-cps">${cps.map(c => `<div class="jm-cp ${c.v >= c.of ? 'ok' : ''}"><i>${c.v >= c.of ? '<svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg>' : ''}</i><div><b><bdi dir="ltr" class="num">${Math.min(c.v, 7)}/${c.of}</bdi></b><span>${c.label}</span><small>${c.note}</small></div></div>`).join('')}</div>
     ${brief?.content?.focus ? `<p class="small jm-focus"><span class="muted">הדגש של המאמן:</span> ${esc(brief.content.focus)}</p>` : ''}
   </div>`;
 }
@@ -99,7 +99,7 @@ function trustCard() {
   return `<div class="card jm-trust">
     <div class="jm-next-h"><b>דיוק היעדים של המאמן</b><span class="muted small">${esc(C.confidence.label || '')}</span></div>
     <div class="jm-bar"><i style="width:${Math.round(w * 100)}%"></i></div>
-    <div class="jm-trust-n small"><span>ימים שלמים <b class="num">${Math.min(cd, 14)}</b>/<span class="num">14</span></span><span>שקילות <b class="num">${Math.min(wi, 8)}</b>/<span class="num">8</span></span></div>
+    <div class="jm-trust-n small"><span>ימים שלמים <bdi dir="ltr" class="num"><b>${Math.min(cd, 14)}</b>/14</bdi></span><span>שקילות <bdi dir="ltr" class="num"><b>${Math.min(wi, 8)}</b>/8</bdi></span></div>
     <p class="small muted">${miss ? `${miss} בשלושת השבועות האחרונים, והמאמן יקבע יעדים מהגוף שלך ולא מנוסחה. ארבע שקילות בשבוע מספיקות.` : R && R.hi - R.lo > 200 ? `הנתונים שלמים, אבל שני חישובים עוד לא מסכימים: השמירה שלך בין <bdi dir="ltr" class="num">${R.lo.toLocaleString('en-US')}–${R.hi.toLocaleString('en-US')}</bdi>. עוד שבועיים של שקילות יצמצמו את הפער.` : 'המאמן מכייל את היעדים מהנתונים שלך עצמך.'}</p>
     ${C.held ? `<p class="small">יעד הקלוריות מוקפא לבקשתך עד <span class="num">${esc(String(C.hold_until).slice(8, 10))}.${esc(String(C.hold_until).slice(5, 7))}</span>. שומר בטיחות עדיין יכול לשנות אותו.</p>` : ''}
   </div>`;

@@ -1,6 +1,6 @@
 // Journey — data access. One in-memory store, refreshed from the cloud; every write goes straight to the cloud.
 import { sb } from './auth.js';
-import { iso, shiftDay, endedAt, hhmmOf } from './ui.js';
+import { iso, shiftDay, endedAt, hhmmOf, toast } from './ui.js';
 
 export const store = {
   calc: null,
@@ -14,6 +14,7 @@ const emit = () => listeners.forEach(fn => { try { fn(store); } catch (e) { cons
 
 export async function loadAll(userId) {
   store.userId = userId;
+  await flushLogs();
   const since = shiftDay(iso(), -120);
   const [st, lg, ms, ml, fx, wk, nt, br, ph, dr, fw, th] = await Promise.all([
     sb.from('settings').select('*').maybeSingle(),
@@ -36,7 +37,7 @@ export async function loadAll(userId) {
   if (store.loaded && sig === lastSig) return;
   lastSig = sig;
   store.settings = st.data || { goals: {}, targets: {} };
-  store.logs = lg.data.map(normLog);
+  store.logs = lg.data.map(normLog); overlay();
   store.measurements = ms.data.map(m => ({ ...m, waist_cm: num(m.waist_cm), lower_belly_cm: num(m.lower_belly_cm), neck_cm: num(m.neck_cm), weight_kg: num(m.weight_kg) }));
   store.meals = ml.data.map(m => ({ ...m, kcal: num(m.kcal), protein: num(m.protein), carbs: num(m.carbs), fat: num(m.fat), fiber: num(m.fiber), veg_g: num(m.veg_g), kcal_low: num(m.kcal_low), kcal_high: num(m.kcal_high) }));
   store.fixedMeals = fx.data.map(m => ({ ...m, kcal: num(m.kcal), protein: num(m.protein), carbs: num(m.carbs), fat: num(m.fat), fiber: num(m.fiber), veg_g: num(m.veg_g) }));
@@ -62,22 +63,52 @@ function normLog(r) { return { ...r, sleep_h: num(r.sleep_h), weight_kg: num(r.w
 export const logFor = (day) => store.logs.find(l => l.day === day) || null;
 export const mealsFor = (day) => store.meals.filter(m => iso(new Date(m.eaten_at)) === day);
 
-// Daily log: merge a patch and upsert. Debounced per day so rapid taps make one request.
-const pending = new Map();
+// Daily log. Every change is first kept on the phone (outbox), then sent; it leaves the outbox only after the cloud
+// confirmed it, so a save without a connection is never lost. Only the changed fields are sent: an old copy of the row on
+// the screen can no longer overwrite the steps or the workout that the iPhone sync wrote meanwhile.
+const boxKey = () => `journey.outbox.${store.userId}`;
+let boxMem = {};
+const readBox = () => { try { return JSON.parse(localStorage.getItem(boxKey()) || '{}') || {}; } catch { return boxMem; } };
+const writeBox = (b) => { boxMem = b; try { if (Object.keys(b).length) localStorage.setItem(boxKey(), JSON.stringify(b)); else localStorage.removeItem(boxKey()); } catch {} };
+const overlay = () => { for (const [day, p] of Object.entries(readBox())) { const row = logFor(day); if (row) Object.assign(row, p); else store.logs.push({ day, rest_day: false, ...p }); } store.logs.sort((a, b) => a.day.localeCompare(b.day)); };
+const pending = new Map(), sending = new Map();
+let told = false;
+async function sendDay(day) {
+  while (sending.has(day)) await sending.get(day);
+  const sent = readBox()[day]; if (!sent) return true;
+  const job = (async () => {
+    let data = null, error = null;
+    try { ({ data, error } = await sb.from('daily_logs').upsert({ ...sent, user_id: store.userId, day }, { onConflict: 'user_id,day' }).select().single()); }
+    catch (e) { error = e; }
+    // A value the database refuses would block the queue forever, so only that kind of failure is dropped, and said aloud.
+    const refused = !!error && /^2[23]/.test(String(error.code || ''));
+    if (!error || refused) {
+      const b = readBox(), left = { ...(b[day] || {}) };
+      for (const k of Object.keys(sent)) if (JSON.stringify(left[k]) === JSON.stringify(sent[k])) delete left[k];
+      if (Object.keys(left).length) b[day] = left; else delete b[day];
+      writeBox(b);
+      const row = logFor(day); if (!error && data && row) Object.assign(row, normLog(data), left);
+    }
+    if (refused) toast('הערך לא נשמר. בדוק אותו ונסה שוב', true);
+    else if (error) { if (!told) { told = true; toast('אין חיבור. נשמר בטלפון ויעלה לבד'); } }
+    else told = false;
+    return !error;
+  })();
+  sending.set(day, job);
+  try { return await job; } finally { sending.delete(day); }
+}
+export async function flushLogs() { if (!store.userId) return; for (const day of Object.keys(readBox())) if (!pending.has(day) && !(await sendDay(day))) break; }
+addEventListener('online', () => { flushLogs(); });
+setInterval(() => { if (document.visibilityState === 'visible') flushLogs(); }, 30000);
 export function patchLog(day, patch) {
   let row = logFor(day);
   if (!row) { row = { day, rest_day: false }; store.logs.push(row); store.logs.sort((a, b) => a.day.localeCompare(b.day)); }
   Object.assign(row, patch);
+  const b = readBox(); b[day] = { ...(b[day] || {}), ...patch }; writeBox(b);
   emit();
   clearTimeout(pending.get(day));
   return new Promise((resolve) => {
-    pending.set(day, setTimeout(async () => {
-      pending.delete(day);
-      const { id, created_at, updated_at, ...rest } = row;
-      const { data, error } = await sb.from('daily_logs').upsert({ ...rest, user_id: store.userId, day }, { onConflict: 'user_id,day' }).select().single();
-      if (!error && data) Object.assign(row, normLog(data));
-      resolve(!error);
-    }, 450));
+    pending.set(day, setTimeout(async () => { pending.delete(day); resolve(await sendDay(day)); }, 450));
   });
 }
 

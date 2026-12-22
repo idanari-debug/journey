@@ -316,7 +316,7 @@ function openSupply(key) {
       <div class="inline-in"><input class="num-in num" inputmode="numeric" value="${l.steps ?? ''}" placeholder="—" data-v><span>צעדים${daySupplies(day).steps.tread ? ' שהאייפון ספר' : ''}</span></div>
       ${treadBox(daySupplies(day).steps)}
       ${day === iso() ? budgetBox(day) : ''}
-      <p class="muted small">היעד: <span class="num">8,000–10,000</span> ביום. מעבר לזה התועלת הבריאותית מתיישרת.</p>
+      <p class="muted small">היעד: <span class="num">${fmtNum(targetsOn(day).steps)}</span> ביום בממוצע. ימי הליכה ארוכה מאזנים ימים רגועים.</p>
       ${l.distance_km != null || l.active_kcal != null ? `<div class="macro4 three"><div><b class="num">${fmtNum(daySupplies(day).activity.km, 1)}</b><small>ק״מ</small></div><div><b class="num">${fmtNum(l.active_kcal)}</b><small>קק״ל פעילות</small></div><div><b class="num">${fmtNum(l.exercise_min)}</b><small>דקות פעילות</small></div></div>
       <p class="muted small">מאפליקציית הבריאות, כולל הליכות מנייקי. הקלוריות הן הערכה של הטלפון: לא "מחזירים" אותן באוכל. הכיול השבועי כבר מתחשב בכל הפעילות דרך מגמת המשקל.</p>` : ''}
       <button class="btn" data-ok>שמירה</button>`);
