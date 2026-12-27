@@ -5,6 +5,7 @@ import { esc, iso, shiftDay, daysBetween, fmtDay, fmtNum, hourNow, sheet, toast,
 import { openMeals, mealsHtml, slotOf, waitingHtml } from './meals.js';
 import { openMeasure } from './measure.js';
 import { openTraining } from './training.js';
+import { liveDraft } from './live.js';
 import { eveningHtml, bindEvening } from './evening.js';
 import { pushState, enablePush } from './push.js';
 import { summaryHtml, morningHtml, weekRowHtml, bindDaily } from './daily.js';
@@ -72,7 +73,7 @@ export function renderToday(view, { go }) {
 
     <div class="quick-actions">
       <button class="qa" data-qa="food"><span class="qa-ic"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></span>אוכל</button>
-      <button class="qa" data-qa="train"><span class="qa-ic"><svg viewBox="0 0 24 24"><path d="M4 10v4M20 10v4M7 8v8M17 8v8M7 12h10"/></svg></span>אימון</button>
+      <button class="qa ${liveDraft() ? 'live' : ''}" data-qa="train"><span class="qa-ic"><svg viewBox="0 0 24 24"><path d="M4 10v4M20 10v4M7 8v8M17 8v8M7 12h10"/></svg></span>${liveDraft() ? 'אימון פתוח' : 'אימון'}</button>
       <button class="qa" data-qa="measure"><span class="qa-ic"><svg viewBox="0 0 24 24"><path d="M3 12h18M6 9v6M10 10v4M14 10v4M18 9v6"/></svg></span>מדידה</button>
       <button class="qa" data-qa="note"><span class="qa-ic"><svg viewBox="0 0 24 24"><path d="M5 5h14v10H9l-4 4z"/></svg></span>הערה למאמן</button>
     </div>

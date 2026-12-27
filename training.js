@@ -2,6 +2,7 @@
 // (volume, intensity, strength trend, burn). Walks and runs from Nike / Apple Health are recorded on their own.
 import { store, addWorkout, patchLog, moveWorkout, updateWorkout, deleteWorkout, addFixedWorkout, updateFixedWorkout, removeFixedWorkout } from './data.js';
 import { esc, sheet, toast, fmtNum, iso, shiftDay, daysBetween, endedAt, hhmmOf } from './ui.js';
+import { openLive, liveDraft } from './live.js';
 import { weekStart, treadmillSteps, daySupplies, muscleBalance } from './engine.js';
 
 const KINDS = [['strength', 'כוח'], ['walk', 'הליכה'], ['run', 'ריצה'], ['treadmill', 'הליכון'], ['other', 'אחר']];
@@ -56,7 +57,8 @@ export const DAY_END_H = 5;
 const ddmm = (d) => d.slice(8, 10) + '.' + d.slice(5, 7);
 const KIND_HE = Object.fromEntries(KINDS);
 
-export function openTraining(day, { onDone, activity = null, brief = null } = {}) {
+export function openTraining(day, { onDone, activity = null, brief = null, menu = false } = {}) {
+  if (!menu && liveDraft()) { openLive(day, { onDone, menu: () => openTraining(day, { onDone, activity, brief, menu: true }) }); return; } // a workout is running: straight back to it
   const night = day === iso() && new Date().getHours() < DAY_END_H;
   if (night) day = shiftDay(day, -1);
   const realToday = iso();
@@ -68,6 +70,7 @@ export function openTraining(day, { onDone, activity = null, brief = null } = {}
   const fixed = store.fixedWorkouts || [];
   const tf = treadFields({ end: nowEnd(day) });
   const s = sheet(`<h2>אימון</h2>
+    <button class="lv-start" data-live><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5h3l1.6-2.5h6.8L17 8.5h3v10H4zM12 10.2a3.1 3.1 0 1 0 0 6.2 3.1 3.1 0 0 0 0-6.2z"/></svg><span><b>אימון חי</b><small>מצלמים מכשיר, מאשרים מספרים, ממשיכים</small></span></button>
     ${weekStrip(day)}
     ${muscleHtml(day)}
     ${night ? `<div class="night-day"><span>נרשם ליום <b data-dlabel>הקודם (${ddmm(day)})</b>, כי היום שלך נגמר ב-05:00</span><button class="link" data-flip>להעביר להיום</button></div>` : ''}
@@ -94,6 +97,7 @@ export function openTraining(day, { onDone, activity = null, brief = null } = {}
     <button class="link" data-rest>היום יום חניה (מנוחה מתוכננת)</button>`);
 
   let kind = 'strength', feel = null, saving = false;
+  s.el.querySelector('[data-live]').onclick = () => { s.close(); setTimeout(() => openLive(day, { onDone }), 280); };
   tf.bind(s.el);
   s.el.querySelectorAll('[data-fw]').forEach(b => b.onclick = () => { const f = fixed.find(x => x.id === b.dataset.fw); if (f) { s.close(); setTimeout(() => logFixed(f, day, { onDone }), 280); } });
   s.el.querySelector('[data-fw-new]').onclick = () => { s.close(); setTimeout(() => editFixed(null, { after: () => openTraining(day, { onDone, activity, brief }) }), 280); };

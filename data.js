@@ -5,7 +5,7 @@ import { iso, shiftDay, endedAt, hhmmOf, toast } from './ui.js';
 export const store = {
   calc: null,
   userId: null, settings: null, logs: [], measurements: [], meals: [], fixedMeals: [],
-  workouts: [], notes: [], briefings: [], photos: [], drafts: [], fixedWorkouts: [], targetHistory: [], loaded: false
+  workouts: [], notes: [], briefings: [], photos: [], drafts: [], fixedWorkouts: [], targetHistory: [], exercises: [], loaded: false
 };
 const listeners = new Set();
 let lastSig = '';
@@ -16,7 +16,7 @@ export async function loadAll(userId) {
   store.userId = userId;
   await flushLogs();
   const since = shiftDay(iso(), -120);
-  const [st, lg, ms, ml, fx, wk, nt, br, ph, dr, fw, th] = await Promise.all([
+  const [st, lg, ms, ml, fx, wk, nt, br, ph, dr, fw, th, ex] = await Promise.all([
     sb.from('settings').select('*').maybeSingle(),
     sb.from('daily_logs').select('*').gte('day', since).order('day'),
     sb.from('measurements').select('*').order('measured_on'),
@@ -28,12 +28,13 @@ export async function loadAll(userId) {
     sb.from('progress_photos').select('*').order('taken_on', { ascending: false }),
     sb.from('meal_drafts').select('*').order('day').order('created_at'),
     sb.from('fixed_workouts').select('*').eq('active', true).order('sort').order('name'),
-    sb.from('target_history').select('from_day, targets').order('from_day')
+    sb.from('target_history').select('from_day, targets').order('from_day'),
+    sb.from('exercises').select('id, name, muscle, per_side, body, photo_at, active').order('name')
   ]);
   const err = [st, lg, ms, ml, fx, wk, nt, br, ph].find(r => r.error);
   if (err) throw err.error;
   // The v43 tables and target_history (v45) never block the app: if they are missing or fail, the rest loads as before.
-  const sig = JSON.stringify([st, lg, ms, ml, fx, wk, nt, br, ph, dr, fw, th].map(r => r.data));
+  const sig = JSON.stringify([st, lg, ms, ml, fx, wk, nt, br, ph, dr, fw, th, ex].map(r => r.data));
   if (store.loaded && sig === lastSig) return;
   lastSig = sig;
   store.settings = st.data || { goals: {}, targets: {} };
@@ -44,6 +45,7 @@ export async function loadAll(userId) {
   store.workouts = wk.data; store.notes = nt.data; store.briefings = br.data; store.photos = ph.data;
   store.drafts = dr.error ? [] : dr.data; store.fixedWorkouts = fw.error ? [] : fw.data;
   store.targetHistory = th.error ? [] : th.data;
+  store.exercises = ex.error ? [] : ex.data;
   loadCalc();
   store.loaded = true;
   emit();
@@ -183,12 +185,24 @@ export async function addWorkout(w) {
   if (data.kind === 'treadmill') await refreshTread(data.day);
   emit(); return data;
 }
+// A row that was made on the phone (v47). The id comes from the phone, so sending it twice changes the same row, never adds one.
+export async function addNew(table, row) {
+  const { data, error } = await sb.from(table).upsert({ ...row, user_id: store.userId }, { onConflict: 'id' }).select().single();
+  if (error) throw error;
+  const list = table === 'exercises' ? store.exercises : store.workouts, i = list.findIndex(x => x.id === data.id);
+  if (i >= 0) list[i] = data; else list.push(data);
+  list.sort((a, b) => String(a.day || a.name).localeCompare(String(b.day || b.name)));
+  emit(); return data;
+}
 // Edit a workout he already logged. The coach's reading (insights, key_lifts) is cleared so the next briefing reads
 // the corrected text again instead of the old one.
 export async function updateWorkout(id, patch) {
   const w = store.workouts.find(x => x.id === id); if (!w) throw new Error('missing');
   const wasTread = w.kind === 'treadmill';
-  const { data, error } = await sb.from('workouts').update({ ...patch, insights: null, key_lifts: [] }).eq('id', id).eq('user_id', store.userId).select().single();
+  // A live workout keeps its numbers as long as its text was not rewritten; a rewritten text becomes the only truth.
+  const same = w.sets_log && patch.note === w.note && patch.kind === w.kind;
+  const reset = same ? { insights: null } : { insights: null, key_lifts: [], ...(w.sets_log ? { sets_log: null } : {}) };
+  const { data, error } = await sb.from('workouts').update({ ...patch, ...reset }).eq('id', id).eq('user_id', store.userId).select().single();
   if (error) throw error;
   Object.assign(w, data);
   if (wasTread || w.kind === 'treadmill') await refreshTread(w.day);

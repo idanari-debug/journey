@@ -14,6 +14,7 @@ if (window.top !== window.self) { document.documentElement.innerHTML = ''; throw
 const isField = (t) => t && t.closest && t.closest('input,textarea,select,[contenteditable]');
 document.addEventListener('contextmenu', (e) => { if (!isField(e.target)) e.preventDefault(); });
 document.addEventListener('dragstart', (e) => { if (e.target && (e.target.tagName === 'IMG' || e.target.closest?.('svg'))) e.preventDefault(); });
+import { flushLive } from './live.js';
 import { sorting } from './ui.js';
 import { revealing } from './map.js';
 
@@ -59,7 +60,7 @@ tabs.forEach(b => b.addEventListener('click', () => go(b.dataset.tab)));
 document.addEventListener('journey-go', (e) => { if (userId && Object.hasOwn(SCREENS, e.detail)) go(e.detail); });
 
 // Refresh from the cloud when the app comes back to the foreground (the coach may have written a briefing).
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && userId) { loadAll(userId).catch(() => {}); setTimeout(checkPendingPaste, 400); } });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && userId) { loadAll(userId).then(flushLive).catch(() => {}); setTimeout(checkPendingPaste, 400); } });
 
 async function boot() {
   tabbar.hidden = true;
@@ -68,7 +69,7 @@ async function boot() {
     const session = await ensureSignedIn(view);
     userId = session.user.id;
     view.innerHTML = '<div class="loading"><div class="scan"><i></i></div></div>';
-    await loadAll(userId);
+    await loadAll(userId); flushLive();
   } catch (e) {
     console.error(e);
     view.innerHTML = '<section class="card empty">אין חיבור לענן כרגע. בדוק רשת ופתח שוב.</section>';

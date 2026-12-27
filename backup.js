@@ -5,7 +5,7 @@ import { iso, sheet, toast } from './ui.js';
 // [table, label, conflict key]. Order matters: fixed items before the rows that point to them. No conflict key = kept in the
 // file for the record only (the coach and the server write those).
 const T = [
-  ['fixed_meals', 'פריטים קבועים', 'id'], ['fixed_workouts', 'אימונים קבועים', 'id'], ['daily_logs', 'ימים', 'user_id,day'],
+  ['fixed_meals', 'פריטים קבועים', 'id'], ['fixed_workouts', 'אימונים קבועים', 'id'], ['exercises', 'מכשירים ותרגילים', 'id'], ['daily_logs', 'ימים', 'user_id,day'],
   ['measurements', 'מדידות', 'user_id,measured_on,take'], ['meals', 'ארוחות', 'id'], ['workouts', 'אימונים', 'id'],
   ['coach_notes', 'הערות', 'id'], ['meal_drafts', 'ארוחות ממתינות', 'id'],
   ['settings', null, null], ['briefings', null, null], ['target_history', null, null]

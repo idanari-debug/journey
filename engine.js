@@ -578,7 +578,9 @@ const MUSCLE_RX = [
   ['shoulders', /כתפ|כפתיים|כפתי|מעל הראש|אגרוף|shoulder|overhead/i]
 ];
 const INS_GROUP = { 'חזה': 'chest', 'גב': 'back', 'גב עליון': 'back', 'שכמות': 'back', 'כתפיים': 'shoulders', 'יד קדמית': 'arms', 'יד אחורית': 'arms', 'ידיים': 'arms', 'רגליים': 'legs', 'ישבן': 'legs', 'שוקיים': 'legs', 'בטן': 'core' };
+export const guessMuscle = (t) => MUSCLE_RX.find(([, rx]) => rx.test(t))?.[0] || null;
 export function musclesIn(w) {
+  if (w.sets_log?.length) { const c = {}; for (const e of w.sets_log) if (e.m) c[e.m] = (c[e.m] || 0) + 1; return c; } // a live workout says it exactly
   const n = {}; const add = (g) => { n[g] = (n[g] || 0) + 1; };
   const text = String(w.note || '').replace(/[\u200e\u200f\u202a-\u202e]/g, ' ').replace(/[ \t]+/g, ' ');
   const lines = text.split(/\n|\. (?=\S)|(?=לאחר מכן|אחר כך|המשכתי|סיימתי)/).map(x => x.trim()).filter(x => x.length > 2);
