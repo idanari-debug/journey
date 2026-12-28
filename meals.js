@@ -183,7 +183,7 @@ function openMealDetail(m) {
   const s = sheet(`<h2>${esc(titleOf(m))}</h2>
     <div class="macro4"><div><b class="num">${fmtNum(m.kcal)}</b><small>קק״ל</small></div><div><b class="num">${fmtNum(m.protein)}</b><small>חלבון</small></div><div><b class="num">${fmtNum(m.carbs)}</b><small>פחמימה</small></div><div><b class="num">${fmtNum(m.fat)}</b><small>שומן</small></div></div>
     ${m.kcal_low ? `<p class="muted small center">טווח סביר: <span class="num">${fmtNum(m.kcal_low)}–${fmtNum(m.kcal_high)}</span> קק״ל</p>` : ''}
-    ${items.length ? `<ul class="items">${items.map(i => `<li><span>${esc(i.n || i.name)}</span><span class="num">${fmtNum(i.g || i.grams)} g</span></li>`).join('')}</ul>` : ''}
+    ${items.length ? `<ul class="items">${items.map(i => `<li><span>${esc(i.n || i.name)}${SOURCES[i.s] ? ` <small class="muted">· ${SOURCES[i.s]}</small>` : ''}</span><span style="white-space:nowrap;margin-inline-start:12px">${i.k != null ? `<span class="num">${fmtNum(i.k)}</span> קק״ל · ` : ''}<span class="num">${fmtNum(i.g || i.grams)}</span> ג׳</span></li>`).join('')}</ul>` : ''}
     ${m.hidden_fat ? `<p class="muted small">שמן ורוטב: ${esc(m.hidden_fat)}</p>` : ''}
     <h4>שייך ל</h4>
     <div class="seg small" data-move>${SLOTS.map(([k, n]) => `<button data-v="${k}" class="${slotOf(m) === k ? 'on' : ''}">${n.split(' ')[0]}</button>`).join('')}</div>
@@ -214,10 +214,17 @@ export const parse = (txt) => {
 // so a forged or broken code can never plant 99,999 kcal, negative protein or junk in the tracking.
 const rng = (v, lo, hi) => { const n = typeof v === 'number' ? v : typeof v === 'string' && /^\s*\d+(\.\d+)?\s*$/.test(v) ? Number(v) : NaN; return Number.isFinite(n) && n >= lo && n <= hi ? Math.round(n * 10) / 10 : null; };
 const txt = (v, max = 60) => typeof v === 'string' ? v.replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, max) || null : null;
+// Where each item's values came from, so an analysis can always be checked later against what was written.
+const SOURCES = { said: 'לפי מה שכתבת', typed: 'תיקון שלך', label: 'מהתווית', product: 'מוצר מוכר', web: 'מאתר המוצר', table: 'טבלה', claude: 'הערכה' };
+const itemOf = (i) => {
+  const o = { n: txt(i.n ?? i.name), g: rng(i.g ?? i.grams, 0, 3000) }, k = rng(i.k, 0, 4000), p = rng(i.p, 0, 400), q = txt(i.q, 80);
+  if (k != null) o.k = k; if (p != null) o.p = p; if (Object.hasOwn(SOURCES, i.s)) o.s = i.s; if (q) o.q = q;
+  return o;
+};
 export function clean(p) {
   if (!p || typeof p !== 'object') return null;
   const kcal = rng(p.kcal, 0, 4000); if (kcal == null) return null;
-  const items = (Array.isArray(p.items) ? p.items : []).slice(0, 20).map(i => i && typeof i === 'object' ? { n: txt(i.n ?? i.name), g: rng(i.g ?? i.grams, 0, 3000) } : null).filter(i => i && i.n);
+  const items = (Array.isArray(p.items) ? p.items : []).slice(0, 20).map(i => i && typeof i === 'object' ? itemOf(i) : null).filter(i => i && i.n);
   return { src: ['label', 'text', 'photo'].includes(p.src) ? p.src : 'photo', kcal, lo: rng(p.lo, 0, 5000), hi: rng(p.hi, 0, 6000),
     p: rng(p.p, 0, 400), c: rng(p.c, 0, 800), f: rng(p.f, 0, 400), fib: rng(p.fib, 0, 150), veg: rng(p.veg, 0, 3000),
     conf: ['high', 'medium', 'low'].includes(p.conf) ? p.conf : null, items, fat: txt(p.fat, 80) };
