@@ -966,5 +966,19 @@ body.meal-dragging [data-drop].drop-on{background:rgba(255,122,47,.08);outline-c
 .lv-st input:focus{outline:2px solid var(--accent);border-radius:12px}.lv-st input:focus::placeholder{opacity:.35}
 .lv .chips{margin-top:6px}.lv .chip{min-height:44px}.lv .chip[hidden]{display:none}
 .lv .lv-feel{gap:6px;flex-wrap:nowrap}.lv-feel .chip{flex:1 1 auto;padding:0 6px;font-size:13px;white-space:nowrap}
+.lv-lh{display:flex;align-items:center;justify-content:space-between;min-height:44px}.lv-lh h4{margin:0}.lv-lh .link{margin:0;min-height:44px;padding:0 6px}
+.lv-ed{color:var(--accent-2)}
+.lv-rm{color:var(--bad)}.lv-rm.armed{width:76px;border-radius:26px;background:var(--bad);border-color:var(--bad);color:#24252A;font-size:15px;font-weight:600}
+.lv-ext{flex:1;min-width:0}.lv-ext .ta{margin:0}
+.lv-pen{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:56px;min-height:56px;flex:none;padding:0;border:0;border-radius:14px;background:var(--surface);color:var(--accent-2);cursor:pointer}
+.lv-pen svg{width:21px;height:21px}.lv-pen small{font-size:12px}
+.lv-fh{margin:0 0 6px}.lv-fh[hidden]{display:none}
+.lv .lv-m3{display:grid;grid-template-columns:repeat(3,1fr)}
+.lv-opts .armed small{color:var(--accent-2);font-weight:600}.lv-foot .btn.armed{background:var(--accent-2)}
+.lv-card{display:flex;align-items:center;gap:10px;padding:14px;border:1.5px solid var(--accent)}
+.lv-card-m{flex:1;min-width:0;display:flex;align-items:flex-start;gap:10px;padding:0;border:0;background:none;text-align:right;cursor:pointer}
+.lv-card-m b{display:block;font-size:16px}.lv-card-m small{display:block;color:var(--muted);font-size:13px;margin-top:3px;line-height:1.35}
+.lv-dot{width:10px;height:10px;flex:none;margin-top:6px;border-radius:50%;background:var(--accent)}
+.lv-card-b{display:flex;gap:8px;flex:none}.lv-card-b .btn{min-height:46px;margin:0;padding:0 14px}
 .qa.live{color:var(--accent-2)}
 @media (prefers-reduced-motion:reduce){.lv-row.new,.lv-row.new .lv-ok{animation:none}.lv-start,.lv-same,.lv-st button,.lv-foot .btn,.lv-all svg{transition:none}}

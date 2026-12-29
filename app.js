@@ -14,7 +14,7 @@ if (window.top !== window.self) { document.documentElement.innerHTML = ''; throw
 const isField = (t) => t && t.closest && t.closest('input,textarea,select,[contenteditable]');
 document.addEventListener('contextmenu', (e) => { if (!isField(e.target)) e.preventDefault(); });
 document.addEventListener('dragstart', (e) => { if (e.target && (e.target.tagName === 'IMG' || e.target.closest?.('svg'))) e.preventDefault(); });
-import { flushLive } from './live.js';
+import { flushLive, liveDraft } from './live.js';
 import { sorting } from './ui.js';
 import { revealing } from './map.js';
 
@@ -78,6 +78,7 @@ async function boot() {
   tabbar.hidden = false;
   let start = 'today';
   try { start = localStorage.getItem('journey.tab') || 'today'; } catch {}
+  if (liveDraft()) start = 'today'; // an open workout waits on the home screen
   clearTimeout(t); // the first screen is drawn from the data just loaded; no second render on top of it
   if (location.hash) { openLink(location.hash); history.replaceState(null, '', location.pathname); } else go(start);
   refreshPush();

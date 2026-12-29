@@ -302,9 +302,9 @@ export function strength() {
     if (!l || !l.name || !(l.kg > 0) || !(l.reps > 0)) continue;
     const e = l.kg * (1 + l.reps / 30);
     const wkKey = shiftDay(w.day, -new Date(w.day + 'T12:00:00').getDay());
-    const m = byLift.get(l.name) || new Map();
+    const name = exerciseOf(l.name)?.name || l.name, m = byLift.get(name) || new Map();
     m.set(wkKey, Math.max(m.get(wkKey) || 0, e));
-    byLift.set(l.name, m);
+    byLift.set(name, m);
   }
   const lifts = [...byLift.entries()].map(([name, m]) => {
     const series = [...m.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([x, y]) => ({ x, y: Math.round(y * 10) / 10 }));
@@ -578,9 +578,11 @@ const MUSCLE_RX = [
   ['shoulders', /כתפ|כפתיים|כפתי|מעל הראש|אגרוף|shoulder|overhead/i]
 ];
 const INS_GROUP = { 'חזה': 'chest', 'גב': 'back', 'גב עליון': 'back', 'שכמות': 'back', 'כתפיים': 'shoulders', 'יד קדמית': 'arms', 'יד אחורית': 'arms', 'ידיים': 'arms', 'רגליים': 'legs', 'ישבן': 'legs', 'שוקיים': 'legs', 'בטן': 'core' };
+// An exercise by its id, its name, or a name it had before a rename or a merge (v49).
+export const exerciseOf = (name, id) => { const on = (store.exercises || []).filter(x => x.active !== false); return on.find(x => x.name === name) || on.find(x => (x.aka || []).includes(name)) || (id && on.find(x => x.id === id)) || null; };
 export const guessMuscle = (t) => MUSCLE_RX.find(([, rx]) => rx.test(t))?.[0] || null;
 export function musclesIn(w) {
-  if (w.sets_log?.length) { const c = {}; for (const e of w.sets_log) if (e.m) c[e.m] = (c[e.m] || 0) + 1; return c; } // a live workout says it exactly
+  if (w.sets_log?.length) { const c = {}; for (const e of w.sets_log) { const m = exerciseOf(e.n, e.x)?.muscle || e.m; if (m) c[m] = (c[m] || 0) + 1; } return c; } // a live workout says it exactly
   const n = {}; const add = (g) => { n[g] = (n[g] || 0) + 1; };
   const text = String(w.note || '').replace(/[\u200e\u200f\u202a-\u202e]/g, ' ').replace(/[ \t]+/g, ' ');
   const lines = text.split(/\n|\. (?=\S)|(?=לאחר מכן|אחר כך|המשכתי|סיימתי)/).map(x => x.trim()).filter(x => x.length > 2);

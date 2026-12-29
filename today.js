@@ -5,7 +5,7 @@ import { esc, iso, shiftDay, daysBetween, fmtDay, fmtNum, hourNow, sheet, toast,
 import { openMeals, mealsHtml, slotOf, waitingHtml } from './meals.js';
 import { openMeasure } from './measure.js';
 import { openTraining } from './training.js';
-import { liveDraft } from './live.js';
+import { liveDraft, liveCard, bindLiveCard, openLive } from './live.js';
 import { eveningHtml, bindEvening } from './evening.js';
 import { pushState, enablePush } from './push.js';
 import { summaryHtml, morningHtml, weekRowHtml, bindDaily } from './daily.js';
@@ -49,6 +49,8 @@ export function renderToday(view, { go }) {
         <button class="icon-btn" data-settings aria-label="הגדרות"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
       </div>
     </header>
+
+    ${liveCard()}
 
     <button class="status-strip" data-hero aria-label="המסע שלי">
       <span class="ss-img"><img src="${region.img}" alt=""></span>
@@ -99,6 +101,7 @@ export function renderToday(view, { go }) {
   view.querySelector('[data-next]').onclick = () => { if (day < today) { day = shiftDay(day, 1); renderToday(view, { go }); dayIn(-16); } };
   view.querySelector('[data-settings]').onclick = () => go('settings');
   view.querySelector('[data-days]').onclick = () => openDays((d) => { const back = d < day; day = d; renderToday(view, { go }); window.scrollTo(0, 0); dayIn(back ? 16 : -16); });
+  bindLiveCard(view, (end) => end ? openLive(day, { onDone: () => rerender(), end }) : openTrainingFor(day));
   view.querySelector('[data-hero]').onclick = () => go('journey');
   view.querySelectorAll('[data-add-slot]').forEach(b => b.onclick = () => openMeals(day, b.dataset.addSlot));
   view.querySelectorAll('[data-note]').forEach(b => b.onclick = openNote);

@@ -29,7 +29,7 @@ export async function loadAll(userId) {
     sb.from('meal_drafts').select('*').order('day').order('created_at'),
     sb.from('fixed_workouts').select('*').eq('active', true).order('sort').order('name'),
     sb.from('target_history').select('from_day, targets').order('from_day'),
-    sb.from('exercises').select('id, name, muscle, per_side, body, photo_at, active').order('name')
+    sb.from('exercises').select('id, name, muscle, per_side, body, photo_at, active, aka').order('name')
   ]);
   const err = [st, lg, ms, ml, fx, wk, nt, br, ph].find(r => r.error);
   if (err) throw err.error;
