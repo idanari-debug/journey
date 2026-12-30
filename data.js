@@ -29,7 +29,7 @@ export async function loadAll(userId) {
     sb.from('meal_drafts').select('*').order('day').order('created_at'),
     sb.from('fixed_workouts').select('*').eq('active', true).order('sort').order('name'),
     sb.from('target_history').select('from_day, targets').order('from_day'),
-    sb.from('exercises').select('id, name, muscle, per_side, body, photo_at, active, aka').order('name')
+    sb.from('exercises').select('id, name, muscle, per_side, body, photo_at, active, aka, art').order('name')
   ]);
   const err = [st, lg, ms, ml, fx, wk, nt, br, ph].find(r => r.error);
   if (err) throw err.error;
@@ -167,6 +167,8 @@ export async function fixMeasurement(id, patch) {
   emit(); loadCalc(); return m;
 }
 // The treadmill steps the iPhone missed are computed by the database after a treadmill workout changes; read them back.
+// A treadmill workout, or a workout with a treadmill walk inside it (v50).
+const onTread = (w) => w.kind === 'treadmill' || (Array.isArray(w.sets_log) && w.sets_log.some(e => e.tm));
 async function refreshTread(...days) {
   try {
     const { data, error } = await sb.from('daily_logs').select('day, tread_steps, tread_km').in('day', [...new Set(days)]);
@@ -182,7 +184,7 @@ export async function addWorkout(w) {
   const { data, error } = await sb.from('workouts').insert({ ...w, user_id: store.userId }).select().single();
   if (error) throw error;
   store.workouts.push(data);
-  if (data.kind === 'treadmill') await refreshTread(data.day);
+  if (onTread(data)) await refreshTread(data.day);
   emit(); return data;
 }
 // A row that was made on the phone (v47). The id comes from the phone, so sending it twice changes the same row, never adds one.
@@ -192,20 +194,21 @@ export async function addNew(table, row) {
   const list = table === 'exercises' ? store.exercises : store.workouts, i = list.findIndex(x => x.id === data.id);
   if (i >= 0) list[i] = data; else list.push(data);
   list.sort((a, b) => String(a.day || a.name).localeCompare(String(b.day || b.name)));
+  if (table === 'workouts' && onTread(data)) await refreshTread(data.day);
   emit(); return data;
 }
 // Edit a workout he already logged. The coach's reading (insights, key_lifts) is cleared so the next briefing reads
 // the corrected text again instead of the old one.
 export async function updateWorkout(id, patch) {
   const w = store.workouts.find(x => x.id === id); if (!w) throw new Error('missing');
-  const wasTread = w.kind === 'treadmill';
+  const wasTread = onTread(w);
   // A live workout keeps its numbers as long as its text was not rewritten; a rewritten text becomes the only truth.
   const same = w.sets_log && patch.note === w.note && patch.kind === w.kind;
   const reset = same ? { insights: null } : { insights: null, key_lifts: [], ...(w.sets_log ? { sets_log: null } : {}) };
   const { data, error } = await sb.from('workouts').update({ ...patch, ...reset }).eq('id', id).eq('user_id', store.userId).select().single();
   if (error) throw error;
   Object.assign(w, data);
-  if (wasTread || w.kind === 'treadmill') await refreshTread(w.day);
+  if (wasTread || onTread(w)) await refreshTread(w.day);
   emit(); loadCalc(); return w;
 }
 export async function deleteWorkout(id) {
@@ -213,7 +216,7 @@ export async function deleteWorkout(id) {
   const { error } = await sb.from('workouts').delete().eq('id', id).eq('user_id', store.userId);
   if (error) throw error;
   store.workouts = store.workouts.filter(x => x.id !== id);
-  if (w.kind === 'treadmill') await refreshTread(w.day);
+  if (onTread(w)) await refreshTread(w.day);
   if (!store.workouts.some(x => x.day === w.day)) patchLog(w.day, { trained: false });
   emit(); loadCalc();
 }
@@ -227,7 +230,7 @@ export async function moveWorkout(id, toDay) {
   const { data, error } = await sb.from('workouts').update({ day: toDay, moved_from: w.moved_from || from, ...moved }).eq('id', id).eq('user_id', store.userId).select().single();
   if (error) throw error;
   Object.assign(w, data);
-  if (w.kind === 'treadmill') await refreshTread(from, toDay);
+  if (onTread(w)) await refreshTread(from, toDay);
   patchLog(toDay, { trained: true, rest_day: false });
   if (!store.workouts.some(x => x.day === from)) patchLog(from, { trained: false });
   emit(); loadCalc(); return w;
