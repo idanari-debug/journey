@@ -997,5 +997,8 @@ body.meal-dragging [data-drop].drop-on{background:rgba(255,122,47,.08);outline-c
 .lv-card-m b{display:block;font-size:16px}.lv-card-m small{display:block;color:var(--muted);font-size:13px;margin-top:3px;line-height:1.35}
 .lv-dot{width:10px;height:10px;flex:none;margin-top:6px;border-radius:50%;background:var(--accent)}
 .lv-card-b{display:flex;gap:8px;flex:none}.lv-card-b .btn{min-height:46px;margin:0;padding:0 14px}
+.lv-when{grid-template-columns:minmax(0,1.25fr) minmax(0,1.25fr) minmax(0,1fr)}.lv-when .time-f{min-width:0}.lv .lv-when+p{margin-top:8px}
+.lv-end{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--surface);border-radius:18px;padding:8px 14px 8px 8px;margin-bottom:10px;font-size:16px}
+.lv-end input{width:132px;height:50px;box-sizing:border-box;border:0;border-radius:14px;background:var(--surface-2);color:var(--text);font-family:var(--mono);font-size:20px;text-align:center;-webkit-appearance:none}
 .qa.live{color:var(--accent-2)}
 @media (prefers-reduced-motion:reduce){.lv-row.new,.lv-row.new .lv-ok{animation:none}.lv-start,.lv-same,.lv-st button,.lv-foot .btn,.lv-all svg{transition:none}}

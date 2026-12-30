@@ -582,7 +582,7 @@ const INS_GROUP = { 'חזה': 'chest', 'גב': 'back', 'גב עליון': 'back'
 export const exerciseOf = (name, id) => { const on = (store.exercises || []).filter(x => x.active !== false); return on.find(x => x.name === name) || on.find(x => (x.aka || []).includes(name)) || (id && on.find(x => x.id === id)) || null; };
 export const guessMuscle = (t) => MUSCLE_RX.find(([, rx]) => rx.test(t))?.[0] || null;
 export function musclesIn(w) {
-  if (w.sets_log?.length) { const c = {}; for (const e of w.sets_log) { if (e.c) continue; const m = exerciseOf(e.n, e.x)?.muscle || e.m; if (m) c[m] = (c[m] || 0) + 1; } return c; } // a live workout says it exactly
+  if (w.sets_log?.some(e => !e.c)) { const c = {}; for (const e of w.sets_log) { if (e.c) continue; const m = exerciseOf(e.n, e.x)?.muscle || e.m; if (m) c[m] = (c[m] || 0) + 1; } return c; } // a live workout says it exactly
   const n = {}; const add = (g) => { n[g] = (n[g] || 0) + 1; };
   const text = String(w.note || '').replace(/[\u200e\u200f\u202a-\u202e]/g, ' ').replace(/[ \t]+/g, ' ');
   const lines = text.split(/\n|\. (?=\S)|(?=לאחר מכן|אחר כך|המשכתי|סיימתי)/).map(x => x.trim()).filter(x => x.length > 2);

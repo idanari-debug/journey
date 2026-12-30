@@ -1,8 +1,8 @@
 // Journey — live workout (v47). Photograph a machine once; from then on it is a tile that remembers his last numbers.
 // One tap opens it filled with last time, one more tap logs it. Everything is kept on the phone until the cloud confirms it.
 import { sb, store, addNew, patchLog } from './data.js';
-import { esc, sheet, toast, iso, shiftDay, daysBetween } from './ui.js';
-import { guessMuscle, treadmillSteps } from './engine.js';
+import { esc, sheet, toast, fmtNum, iso, shiftDay, daysBetween, endedAt, hhmmOf } from './ui.js';
+import { guessMuscle, treadmillSteps, daySupplies } from './engine.js';
 import { FIGS, FIG_HE, figFor, figMuscle, figHtml, playFigs } from './figs.js';
 
 const DAY_END_H = 5;
@@ -141,6 +141,8 @@ async function run() {
 addEventListener('online', () => { flushLive(); });
 
 // ---------- the open workout on the home screen, so it is never forgotten ----------
+const nowDay = () => new Date().getHours() < DAY_END_H ? shiftDay(iso(), -1) : iso();
+const plus = (hm, min) => { const [h, m] = hm.split(':').map(Number), t = (((h * 60 + m + Math.round(min)) % 1440) + 1440) % 1440; return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`; };
 const since = (t) => Math.max(0, Math.round((Date.now() - t) / 60000));
 export function liveCard() {
   const d = liveDraft(); if (!d) return '';
@@ -172,8 +174,6 @@ export function openLive(day, { onDone, menu, end = false } = {}) {
   const back = `<button class="lv-back" data-back>${svg(IC.back)}לרשימה</button>`;
   const save = () => { if (!put('draft', d)) toast('הזיכרון בטלפון מלא. סיים ושמור את האימון', true); };
   const mins = () => Math.max(0, Math.round((Date.now() - d.start) / 60000));
-  // Closed long after the last exercise (forgotten open): the workout ended at the last exercise, not now.
-  const length = () => d.last && since(d.last) > 20 ? Math.max(1, Math.round((d.last - d.start) / 60000)) : mins();
   const tick = setInterval(() => { const m = root.querySelector('[data-min]'); if (m) m.innerHTML = minTxt(mins()); }, 15000);
   const show = (html) => { root.innerHTML = html; scroller.scrollTop = 0; playFigs(root); };
   const shoot = (x = null, then = edit) => { photoFor = x && { x, then }; file.value = ''; file.click(); };
@@ -237,7 +237,7 @@ export function openLive(day, { onDone, menu, end = false } = {}) {
       if (!b.classList.contains('armed')) { root.querySelectorAll('.lv-rm.armed').forEach(z => { z.classList.remove('armed'); z.innerHTML = svg(IC.bin); }); b.classList.add('armed'); b.textContent = 'להסיר'; return; }
       const y = scroller.scrollTop; remove(of(b.dataset.rm)); home(); scroller.scrollTop = y;
     });
-    on('[data-same]', (b) => { const x = of(b.dataset.same), l = lastOf(x); if (l.c) { logWalk({ ...l, t: undefined }, x); return; } log(x, { kg: l.kg || 0, r: l.r, s: l.s, side: !!l.side, fail: !!l.fail }); });
+    on('[data-same]', (b) => { const x = of(b.dataset.same), l = lastOf(x); if (l.c) { logWalk({ ...l, t: undefined, at: undefined, fix: false }, x); return; } log(x, { kg: l.kg || 0, r: l.r, s: l.s, side: !!l.side, fail: !!l.fail }); });
     on('[data-i]', (b) => { const i = Number(b.dataset.i), e = d.items[i]; if (e.c) { walk(of(e.x), i); return; } edit(of(e.x) || { id: e.x, name: e.n, muscle: e.m, per_side: e.side, body: !e.kg }, i); });
     on('[data-drop]', (b) => { if (!b.classList.contains('armed')) { b.classList.add('armed'); b.textContent = 'לחיצה נוספת תמחק את כל מה שנרשם באימון הזה'; return; } put('draft', null); s.close(); toast('האימון בוטל'); });
   }
@@ -253,7 +253,7 @@ export function openLive(day, { onDone, menu, end = false } = {}) {
   }
   // at = when it ended, so its steps are compared with what the iPhone counted in the same hour.
   function logWalk(e, x = null, i = null) {
-    const { day, ...w } = e, item = { c: 1, x: x && !x.virtual ? x.id : null, n: w.n, k: w.k, tm: !!w.tm, min: w.min, ...(w.tm ? { kmh: w.kmh, inc: w.inc || 0 } : {}), ...(w.km > 0 ? { km: Math.round(w.km * 100) / 100 } : {}), at: i != null && d.items[i].at || new Date().toISOString(), ...(w.t ? { t: w.t } : {}) };
+    const { day, ...w } = e, item = { c: 1, x: x && !x.virtual ? x.id : null, n: w.n, k: w.k, tm: !!w.tm, min: w.min, ...(w.tm ? { kmh: w.kmh, inc: w.inc || 0 } : {}), ...(w.km > 0 ? { km: Math.round(w.km * 100) / 100 } : {}), at: w.at !== undefined ? w.at : d.day === nowDay() ? new Date().toISOString() : null, ...(w.fix ? { fix: true } : {}), ...(w.t ? { t: w.t } : {}) };
     enter(item, i);
   }
 
@@ -284,6 +284,7 @@ export function openLive(day, { onDone, menu, end = false } = {}) {
   function walk(x = null, i = null) {
     const now = i != null ? d.items[i] : null, prev = (k) => lastOf({ id: null, name: WALK[k] }), DEF = { warm: [5, 5.5, 0], main: [20, 5.5, 0], cool: [5, 5, 0] };
     let k = now?.k || (x ? walkKind(x.name) : d.items.some(e => !e.c) ? 'cool' : 'warm'), base, tm, t = now?.t || '';
+    const at0 = now?.at ? hhmmOf(now.at) : now || d.day !== nowDay() ? '' : hhmmOf(Date.now()); let at = at0;
     const load = () => { const l = now || prev(k); base = l?.c ? { ...l } : { min: DEF[k][0], kmh: DEF[k][1], inc: DEF[k][2], tm: true }; tm = base.tm; };
     const draw = () => {
       const l = prev(k);
@@ -291,6 +292,7 @@ export function openLive(day, { onDone, menu, end = false } = {}) {
         <div class="lv-seg">${[['warm', 'חימום'], ['main', 'הליכה'], ['cool', 'שחרור']].map(([v, l]) => `<button data-k="${v}" class="${k === v ? 'on' : ''}" aria-pressed="${k === v}">${l}</button>`).join('')}</div>
         <div class="lv-seg">${[[1, 'הליכון'], [0, 'בחוץ']].map(([v, l]) => `<button data-tm="${v}" class="${!!v === tm ? 'on' : ''}" aria-pressed="${!!v === tm}">${l}</button>`).join('')}</div>
         ${stepHtml('min', 'זמן', 'דקות', base.min)}${tm ? stepHtml('kmh', 'מהירות', 'קמ״ש', kgN(base.kmh ?? 5.5), { dec: 1 }) + stepHtml('inc', 'שיפוע', '', kgN(base.inc || 0), { dec: 1 }) : stepHtml('km', 'מרחק', 'ק״מ', base.km && !base.tm ? kgN(base.km) : '', { dec: 1, ph: 'לא חובה' })}
+        ${tm ? `<label class="lv-end"><span>סיימתי ב</span><input type="time" data-at value="${at}"></label>` : ''}
         <p class="muted small" data-sum></p>${noteHtml(t, !now && l?.t)}
         ${now ? '<button class="link danger-link" data-del>הסרה מהאימון</button>' : ''}
         <div class="lv-foot"><button class="btn" data-ok>${now ? 'שמירת התיקון' : 'רישום'}</button></div>`);
@@ -301,12 +303,19 @@ export function openLive(day, { onDone, menu, end = false } = {}) {
         sum.innerHTML = !tm ? 'את הצעדים בחוץ האייפון סופר לבד.' : m && v ? `<span class="num">${kgN(km)}</span> ק״מ, בערך <span class="num">${treadmillSteps(m, km).toLocaleString('en-US')}</span> צעדים. ייספר רק מה שהאייפון פספס.` : '';
       };
       sync();
+      root.querySelector('[data-at]')?.addEventListener('change', (ev) => { at = ev.target.value; });
       const hold = () => { t = note(); for (const q of ['min', 'kmh', 'inc', 'km']) if (root.querySelector(`[data-v="${q}"]`)) { const v = st.read(q); if (v != null) base[q] = v; } };
       root.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { if (now) hold(); else t = note(); k = b.dataset.k; if (!now) load(); draw(); });
       root.querySelectorAll('[data-tm]').forEach(b => b.onclick = () => { hold(); if (tm && base.tm !== false) base.km = 0; tm = b.dataset.tm === '1'; base.tm = tm; draw(); });
       root.querySelector('[data-back]').onclick = home;
       root.querySelector('[data-del]')?.addEventListener('click', () => { d.items.splice(i, 1); save(); home(); });
-      root.querySelector('[data-ok]').onclick = () => { const v = st.all(); if (!v) return; logWalk({ n: WALK[k], k, tm, ...v, km: tm ? v.min * v.kmh / 60 : v.km, t: note() }, x && walkKind(x.name) === k ? x : null, i); };
+      root.querySelector('[data-ok]').onclick = () => {
+        const v = st.all(); if (!v) return;
+        // The hour is his only when he changed it; otherwise it is the moment of logging, or comes from the workout's hours.
+        const mine = tm && at && (at !== at0 || now?.fix), when = mine ? endedAt(d.day, at) : now ? now.at : undefined;
+        if (mine && !when) { toast('השעה הזאת עוד לא הגיעה', true); root.querySelector('[data-at]').focus(); return; }
+        logWalk({ at: when, fix: !!mine, n: WALK[k], k, tm, ...v, km: tm ? v.min * v.kmh / 60 : v.km, t: note() }, x && walkKind(x.name) === k ? x : null, i);
+      };
     };
     load(); draw();
   }
@@ -423,29 +432,61 @@ export function openLive(day, { onDone, menu, end = false } = {}) {
     });
   }
 
+  // Where each walk sat inside the workout, from its start and end. A walk with an hour he gave himself stays put.
+  // Warm-up runs from the start, cool-down runs back from the end, a walk in the middle goes by its place in the list.
+  function place(items, from, to) {
+    const out = items.map(e => ({ ...e })), n = out.length, M = 60000; let a = from, b = to;
+    for (const e of out) if (e.c && e.k === 'warm') { a += e.min * M; if (!e.fix) e.at = a; }
+    for (const e of [...out].reverse()) if (e.c && e.k === 'cool') { if (!e.fix) e.at = b; b -= e.min * M; }
+    out.forEach((e, i) => { if (e.c && e.k === 'main' && !e.fix) e.at = Math.min(b, Math.max(a + e.min * M, from + (to - from) * (i + 1) / n)); });
+    return out.map(e => { if (e.c && e.at) e.at = new Date(e.at).toISOString(); return e; });
+  }
   function finish() {
-    const m = length(); let feel = null, busy = false;
+    const M = 60000, lifts = d.items.filter(e => !e.c), walks = d.items.filter(e => e.c), only = !lifts.length, tm = walks.filter(e => e.tm);
+    // Entered afterwards: a past day, or everything logged much faster than it could have been done.
+    const need = walks.reduce((n, e) => n + e.min, 0) + lifts.reduce((n, e) => n + e.s, 0), took = ((d.last || Date.now()) - d.start) / M;
+    const late = walks.some(e => !e.at) || d.day !== nowDay() || (!only && took < need * .5);
+    const ends = walks.filter(e => e.at).map(e => Date.parse(e.at)), begins = walks.filter(e => e.at).map(e => Date.parse(e.at) - e.min * M);
+    const end0 = only && ends.length ? Math.max(...ends) : d.last && since(d.last) > 20 ? d.last : Date.now(), from0 = Math.min(only ? Infinity : d.start, ...begins);
+    let feel = null, busy = false, touched = late;
     show(`${back}<h2>סיכום האימון</h2>
-      <div class="lv-log">${d.items.map(e => `<div class="lv-row"><span class="lv-n">${nm(e.n)}<small>${setTxt(e)}</small>${e.t ? `<small class="lv-t">${svg(IC.note)}<bdi>${esc(e.t)}</bdi></small>` : ''}</span><span class="lv-v">${kgTxt(e)}</span></div>`).join('')}</div>
-      <div class="inline-in"><span>משך</span><input class="num-in num" inputmode="numeric" data-dur value="${m >= 5 && m <= 240 ? m : ''}" placeholder="60"><span>דקות</span></div>${d.last && since(d.last) > 20 ? '<p class="muted small">חושב עד הרישום האחרון, לא עד עכשיו.</p>' : ''}
+      <div class="lv-log">${d.items.map((e, i) => `<div class="lv-row"><span class="lv-n">${nm(e.n)}<small>${setTxt(e)}</small>${e.tm ? `<small data-when="${i}"></small>` : ''}${e.t ? `<small class="lv-t">${svg(IC.note)}<bdi>${esc(e.t)}</bdi></small>` : ''}</span><span class="lv-v">${kgTxt(e)}</span></div>`).join('')}</div>
+      <h4>${late ? 'מתי היה האימון?' : 'שעות האימון'}</h4>
+      <div class="tread-g lv-when"><label class="time-f"><span>התחלתי ב</span><input type="time" data-from value="${late ? '' : hhmmOf(from0)}"></label><label class="time-f"><span>סיימתי ב</span><input type="time" data-to value="${late ? '' : hhmmOf(end0)}"></label><label class="time-f"><span>דקות</span><input class="num" inputmode="numeric" data-dur maxlength="3" value="" placeholder="60"></label></div>
+      <p class="muted small" data-why>${late ? (tm.length ? 'נראה שהוזן אחרי האימון. לפי השעות מחושב אילו צעדים האייפון פספס. בערך זה מספיק.' : 'נראה שהוזן אחרי האימון. אפשר גם רק דקות.') : d.last && since(d.last) > 20 ? 'חושב עד הרישום האחרון, לא עד עכשיו.' : 'הזנת אחרי האימון? תקן כאן, וההליכות יזוזו איתו.'}</p>
       <h4>כמה קשה היה?</h4><div class="chips lv-feel">${FEEL.map((f, i) => `<button class="chip" data-f="${i + 1}">${f}</button>`).join('')}</div>
       <label class="fld"><span>עוד משהו? לא חובה</span><textarea class="ta" rows="2" data-note maxlength="600" placeholder="למשל: הכתף הרגישה טוב"></textarea></label>
       <div class="lv-foot"><button class="btn" data-save>שמירת האימון</button></div>`);
-    root.querySelector('[data-back]').onclick = home;
+    const q = (k) => root.querySelector(k), F = q('[data-from]'), T = q('[data-to]'), D = q('[data-dur]');
+    const span = () => { const a = endedAt(d.day, F.value), b = endedAt(d.day, T.value); return a && b && a < b ? [Date.parse(a), Date.parse(b)] : null; };
+    // Untouched times of a live workout: every walk keeps the minute it was really logged.
+    const placed = () => { if (!touched) return d.items; const r = span(); return r ? place(d.items, ...r) : null; };
+    const paint = () => { const p = placed(); root.querySelectorAll('[data-when]').forEach(el => { const e = p?.[el.dataset.when] || d.items[el.dataset.when], t = (p || e.fix) && e.at; el.innerHTML = t ? `<span class="num">${hhmmOf(Date.parse(t) - e.min * M)}–${hhmmOf(t)}</span>` : ''; }); };
+    const fill = () => { const r = span(); if (r) D.value = Math.round((r[1] - r[0]) / M); paint(); };
+    F.onchange = T.onchange = () => { touched = true; if (F.value && !T.value && D.value > 0) T.value = plus(F.value, Number(D.value)); fill(); };
+    D.onchange = () => { const n = Number(D.value); if (!(n > 0 && n < 600)) return; touched = true; if (T.value) F.value = plus(T.value, -n); else if (F.value) T.value = plus(F.value, n); paint(); };
+    if (late) paint(); else fill();
+    q('[data-back]').onclick = home;
     root.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { feel = feel === Number(b.dataset.f) ? null : Number(b.dataset.f); root.querySelectorAll('[data-f]').forEach(z => z.classList.toggle('on', Number(z.dataset.f) === feel)); });
-    root.querySelector('[data-save]').onclick = async (ev) => {
-      if (busy) return; busy = true; ev.target.textContent = 'שומר…';
-      const dur = Number(root.querySelector('[data-dur]').value), extra = root.querySelector('[data-note]').value.trim();
-      const lifts = d.items.filter(e => !e.c), walks = d.items.filter(e => e.c), only = !lifts.length, tm = walks.filter(e => e.tm), km = walks.reduce((n, e) => n + (e.km || 0), 0);
+    q('[data-save]').onclick = async (ev) => {
+      if (busy) return;
+      const miss = (t, el) => { toast(t, true); el.focus(); }, r = span(), known = tm.every(e => e.fix);
+      if ((F.value && !endedAt(d.day, F.value)) || (T.value && !endedAt(d.day, T.value))) { miss('השעה הזאת עוד לא הגיעה', T); return; }
+      if (F.value && T.value && !r) { miss('שעת הסיום צריכה להיות אחרי ההתחלה', T); return; }
+      if (tm.length && !r && !known) { miss('באילו שעות התאמנת? בערך זה מספיק', F.value ? T : F); return; }
+      if (r && touched && walks.reduce((n, e) => n + e.min, 0) > Math.ceil((r[1] - r[0]) / M) + 1) { miss('ההליכות ארוכות מהאימון. בדוק את השעות', F); return; }
+      busy = true; ev.target.textContent = 'שומר…';
+      const dur = Number(D.value), extra = q('[data-note]').value.trim(), km = walks.reduce((n, e) => n + (e.km || 0), 0);
+      const items = (placed() || d.items).map(({ fix, ...e }) => e);
       // Only walks were logged: it is a walk, not a strength workout.
       const row = { id: d.id, day: d.day, kind: only ? (tm.length ? 'treadmill' : 'walk') : 'strength', source: 'manual', intensity: feel, duration_min: only ? walks.reduce((n, e) => n + e.min, 0) : dur > 0 && dur < 600 ? Math.round(dur) : null,
-        ...(only ? { distance_km: km > 0 ? Math.round(km * 100) / 100 : null, ended_at: walks.at(-1).at } : {}),
-        note: [only ? '' : 'אימון כוח', ...d.items.map(line), extra].filter(Boolean).join('\n'), sets_log: d.items,
+        ended_at: r ? new Date(r[1]).toISOString() : tm.length ? tm.at(-1).at : null, ...(only ? { distance_km: km > 0 ? Math.round(km * 100) / 100 : null } : {}),
+        note: [only ? '' : 'אימון כוח', ...items.map(line), extra].filter(Boolean).join('\n'), sets_log: items,
         key_lifts: lifts.map(e => ({ name: e.n, kg: e.kg > 0 ? e.kg : null, reps: e.r, sets: e.s, ...(e.fail ? { fail: true } : {}) })) };
       if (!put('queue', [...get('queue', []).filter(q => q.row.id !== d.id), { row, added: d.added || {} }])) { busy = false; ev.target.textContent = 'שמירת האימון'; toast('הזיכרון בטלפון מלא, האימון עוד לא נשמר', true); return; }
       put('draft', null); patchLog(d.day, { trained: true, rest_day: false });
-      const ok = await flushLive();
-      s.close(); toast(ok ? 'האימון נשמר' : 'נשמר בטלפון. יעלה לבד כשיהיה חיבור');
+      const ok = await flushLive(), add = ok && tm.length ? daySupplies(d.day).steps.tread : null;
+      s.close(); toast(ok ? `האימון נשמר${add ? ` · ${fmtNum(add)} צעדים נוספו ליום` : ''}` : 'נשמר בטלפון. יעלה לבד כשיהיה חיבור');
     };
   }
   if (end && d.items.length) finish(); else home();

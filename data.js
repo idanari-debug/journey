@@ -204,7 +204,16 @@ export async function updateWorkout(id, patch) {
   const wasTread = onTread(w);
   // A live workout keeps its numbers as long as its text was not rewritten; a rewritten text becomes the only truth.
   const same = w.sets_log && patch.note === w.note && patch.kind === w.kind;
-  const reset = same ? { insights: null } : { insights: null, key_lifts: [], ...(w.sets_log ? { sets_log: null } : {}) };
+  const reset = same ? { insights: null } : { insights: null, key_lifts: [] };
+  if (w.sets_log) {
+    // Rewritten text: the lifts are read from it again, but a treadmill walk still named in it keeps counting for the steps.
+    let log = same ? w.sets_log : patch.kind === w.kind ? w.sets_log.filter(e => e.c && String(patch.note || '').includes(e.n)) : [];
+    const changed = (k) => k in patch && Number(patch[k] || 0) !== Number(w[k] || 0);
+    if (w.kind === 'treadmill' && (changed('duration_min') || changed('distance_km'))) log = []; // the row's own numbers count now
+    const by = patch.ended_at && w.ended_at ? Date.parse(patch.ended_at) - Date.parse(w.ended_at) : 0; // the hour moved: its walks move with it
+    if (by) log = log.map(e => e.at ? { ...e, at: new Date(Date.parse(e.at) + by).toISOString() } : e);
+    reset.sets_log = log.length ? log : null;
+  }
   const { data, error } = await sb.from('workouts').update({ ...patch, ...reset }).eq('id', id).eq('user_id', store.userId).select().single();
   if (error) throw error;
   Object.assign(w, data);
@@ -227,6 +236,7 @@ export async function moveWorkout(id, toDay) {
   const from = w.day;
   // The clock time of a treadmill workout moves with it, so it is compared with the phone's hours of the right day.
   const moved = w.ended_at ? { ended_at: endedAt(toDay, hhmmOf(w.ended_at)) || w.ended_at } : {};
+  if (onTread(w) && w.sets_log) moved.sets_log = w.sets_log.map(e => e.at ? { ...e, at: endedAt(toDay, hhmmOf(e.at)) || e.at } : e);
   const { data, error } = await sb.from('workouts').update({ day: toDay, moved_from: w.moved_from || from, ...moved }).eq('id', id).eq('user_id', store.userId).select().single();
   if (error) throw error;
   Object.assign(w, data);

@@ -149,6 +149,7 @@ export function openTraining(day, { onDone, activity = null, brief = null, menu 
 // Edit (or delete) a workout he already logged. Only his own entries: Nike / Health workouts are rewritten by the
 // iPhone sync, so an edit there would be overwritten.
 export function openWorkoutEdit(w, { onDone } = {}) {
+  const inner = w.kind !== 'treadmill' && w.ended_at && w.sets_log?.some(e => e.tm); // a treadmill walk inside a live workout
   const tf = treadFields({ min: w.duration_min, km: w.distance_km, end: w.ended_at ? hhmmOf(w.ended_at) : '' });
   const s = sheet(`<h2>עריכת אימון</h2>
     <p class="muted small">${ddmm(w.day)} · אפשר להשלים פרטים ששכחת או לתקן. המאמן יקרא את הגרסה המעודכנת בתדריך הבא.</p>
@@ -157,6 +158,7 @@ export function openWorkoutEdit(w, { onDone } = {}) {
     <label class="fld"><span>מה עשית? במילים שלך</span>
       <textarea class="ta big-ta" data-text rows="6" placeholder="${esc(HINT[w.kind] || HINT.strength)}">${esc(w.note || '')}</textarea></label>
     <div class="inline-in"><span>משך</span><input class="num-in num" inputmode="numeric" data-dur placeholder="60" value="${w.duration_min ?? ''}"><span>דקות</span></div>
+    ${inner ? `<label class="lv-end"><span>סיימתי ב</span><input type="time" data-wend value="${hhmmOf(w.ended_at)}"></label><p class="muted small">לפי השעה מחושב אילו צעדים מההליכון האייפון לא ספר.</p>` : ''}
     <h4>כמה קשה היה?</h4>
     <div class="chips" data-feel>${FEEL.map((f, i) => `<button class="chip ${w.intensity === i + 1 ? 'on' : ''}" data-v="${i + 1}">${f}</button>`).join('')}</div>
     <button class="btn" data-save>שמירת השינויים</button>
@@ -181,11 +183,16 @@ export function openWorkoutEdit(w, { onDone } = {}) {
     const dur = Number(s.el.querySelector('[data-dur]').value);
     const tr = kind === 'treadmill' ? tf.row(s.el, w.day) : w.kind === 'treadmill' ? { ended_at: null } : {};
     if (!tr) return;
+    if (inner && kind === w.kind) {
+      const v = s.el.querySelector('[data-wend]').value, at = v !== hhmmOf(w.ended_at) && endedAt(w.day, v);
+      if (at === null) { toast('השעה הזאת עוד לא הגיעה', true); return; }
+      if (at) tr.ended_at = at;
+    }
     if (kind !== 'treadmill' && !text && !(dur > 0)) { toast('צריך לפחות כמה מילים או משך', true); ta.focus(); return; }
     busy = true; saveBtn.textContent = 'שומר…';
     try {
       await updateWorkout(w.id, { kind, note: text || null, duration_min: dur > 0 && dur < 600 ? Math.round(dur) : null, intensity: feel, ...tr });
-      s.close(); toast(`האימון עודכן${kind === 'treadmill' ? treadMsg(w.day) : ''}`); onDone?.();
+      s.close(); toast(`האימון עודכן${kind === 'treadmill' || inner ? treadMsg(w.day) : ''}`); onDone?.();
     } catch { busy = false; saveBtn.textContent = 'שמירת השינויים'; toast('לא נשמר, בדוק רשת', true); }
   };
   // Two taps to delete, no browser dialog.
