@@ -34,18 +34,22 @@ export function targetsOn(day) {
 }
 
 // ---------- war mode (v52) ----------
-// goals.war = [{ from, to, days: { day: { lv: 'g'|'y'|'r', nap: minutes } } }]. An open period has to = null.
+// goals.war = [{ from, to, days: { day: { lv: 'g'|'y'|'r', sl: [{ m: minutes, s?, e? }] } } }]. An open period has to = null.
+// sl (v53) = the sleep of the last 24 hours in blocks. The total is also saved as sleep_h, so the coach reads the same number.
 // It is a layer on top: the saved targets never change, and every day outside a period is computed exactly as before.
 export const WAR_SHORT_GOAL = 2;
 export const warPeriod = (day = iso()) => { const a = store.settings?.goals?.war; return (Array.isArray(a) && a.find(p => p.from <= day && (!p.to || day <= p.to))) || null; };
 export function warDay(day = iso()) {
   const p = warPeriod(day); if (!p) return null;
-  const x = p.days?.[day] || {}, l = logFor(day) || {}, nap = Number(x.nap) || 0;
+  const x = p.days?.[day] || {}, l = logFor(day) || {};
   const night = l.sleep_start && l.sleep_end ? sleepHours(l.sleep_start, l.sleep_end) : l.sleep_h ?? null;
-  const sleep = night == null && !nap ? null : Math.round(((night || 0) + nap / 60) * 10) / 10;
-  // Without his own choice the night decides; before the sleep is logged the day is treated as a middle one.
-  const auto = night == null ? 'y' : sleep < 4 ? 'r' : sleep < 6 ? 'y' : 'g';
-  return { lv: ['g', 'y', 'r'].includes(x.lv) ? x.lv : auto, chosen: !!x.lv, known: night != null, nap, sleep, n: daysBetween(p.from, day) + 1, from: p.from };
+  // A night logged the regular way, or a nap from v52, is shown as blocks too.
+  const old = [...(night > 0 ? [{ m: Math.round(night * 60), ...(l.sleep_start && l.sleep_end ? { s: l.sleep_start.slice(0, 5), e: l.sleep_end.slice(0, 5) } : {}) }] : []), ...(Number(x.nap) > 0 ? [{ m: Number(x.nap) }] : [])];
+  const blocks = Array.isArray(x.sl) ? x.sl : old, known = Array.isArray(x.sl) || night != null || old.length > 0;
+  const min = blocks.reduce((a, b) => a + (Number(b.m) || 0), 0), sleep = known ? Math.round(min / 6) / 10 : null;
+  // Without his own choice the sleep decides; before it is logged the day is treated as a middle one.
+  const auto = !known ? 'y' : min < 240 ? 'r' : min < 360 ? 'y' : 'g', chosen = ['g', 'y', 'r'].includes(x.lv);
+  return { lv: chosen ? x.lv : auto, auto, chosen, known, blocks, min, sleep, n: daysBetween(p.from, day) + 1, from: p.from };
 }
 function warTargets(day, t) {
   const w = warDay(day); if (!w) return t;

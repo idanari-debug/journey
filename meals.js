@@ -14,7 +14,7 @@ export const slotOf = (m) => m.slot || (() => { const h = new Date(m.eaten_at).g
 // The time a meal is saved at. Today: now. Another day: a typical time for that meal, so the day and the meal are right
 // however late it is logged (days later, after the Claude quota comes back).
 const SLOT_TIME = { breakfast: '09:00', lunch: '13:30', dinner: '19:30', snack: '16:30' };
-const whenFor = (day, slot) => day === iso() ? new Date().toISOString() : new Date(`${day}T${SLOT_TIME[slot] || '13:00'}:00`).toISOString();
+export const whenFor = (day, slot) => day === iso() ? new Date().toISOString() : new Date(`${day}T${SLOT_TIME[slot] || '13:00'}:00`).toISOString();
 // Keep the clock time, change the date (moving a meal to another day).
 const onDay = (at, day) => { const t = new Date(at); const d = new Date(day + 'T12:00:00'); d.setHours(t.getHours(), t.getMinutes(), 0, 0); return d.toISOString(); };
 const dayName = (d) => { const f = fmtDay(d); return f === 'היום' || f === 'אתמול' ? f : (d === shiftDay(iso(), -2) ? 'שלשום' : f); };

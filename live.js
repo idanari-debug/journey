@@ -138,6 +138,8 @@ async function run() {
   }
   return true;
 }
+// A workout made outside this screen (the short one in war mode) goes through the same queue.
+export function queueWorkout(row) { return put('queue', [...get('queue', []), { row, added: {} }]) ? flushLive() : Promise.reject(new Error('full')); }
 addEventListener('online', () => { flushLive(); });
 
 // ---------- the open workout on the home screen, so it is never forgotten ----------

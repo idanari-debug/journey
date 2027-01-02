@@ -109,7 +109,7 @@ export function renderToday(view, { go }) {
   view.querySelectorAll('[data-add-slot]').forEach(b => b.onclick = () => openMeals(day, b.dataset.addSlot));
   view.querySelectorAll('[data-note]').forEach(b => b.onclick = openNote);
   view.querySelectorAll('[data-tile]').forEach(t => t.onclick = () => tileAction(t.dataset.tile, t));
-  bindOrderButton(view.querySelector('[data-order-tiles]'), view.querySelector('[data-tiles]'), 'today', () => renderToday(view, { go }));
+  if (view.querySelector('[data-order-tiles]')) bindOrderButton(view.querySelector('[data-order-tiles]'), view.querySelector('[data-tiles]'), 'today', () => renderToday(view, { go }));
   view.querySelector('[data-qa="food"]').onclick = () => openMeals(day);
   view.querySelector('[data-qa="train"]').onclick = () => openTrainingFor(day);
   view.querySelector('[data-qa="note"]').onclick = openNote;
@@ -118,7 +118,7 @@ export function renderToday(view, { go }) {
   bindEvening(view, day, { openMeals, openTrain: openTrainingFor, rerender: () => renderToday(view, { go }) });
   bindDaily(view, { openDay: (d) => { day = d; renderToday(view, { go }); window.scrollTo(0, 0); } });
   bindQuestion(view, [brief, mid]);
-  bindWar(view, day, { rerender: () => renderToday(view, { go }) });
+  bindWar(view, day, { rerender: () => renderToday(view, { go }), openDay: (d) => { day = d; renderToday(view, { go }); window.scrollTo(0, 0); } });
   pushNudge(view);
   boardFeedback(view);
 }
@@ -202,12 +202,12 @@ function boardHtml(d, S) {
     tiles.push({ k: 'measure', o: war ? { title: 'מדידת מותניים', value: 'כשאתה בבית', status: 'לא חובה במצב מלחמה', state: 'auto', wide: true, optional: true }
       : { title: 'המדידה השבועית', value: 'הגיע הזמן', status: 'דקה אחת, עם הנחיה לכל מדידה', state: 'todo', wide: true } });
   tiles.push({ k: 'sleep', o: S.sleep.v != null
-    ? { title: 'שינה', value: `<span class="num">${fmtNum(S.sleep.v, 1)}</span> שעות`, status: war?.nap ? `כולל <span class="num">${war.nap}</span> דק׳ נמנום` : l.sleep_start ? `${l.sleep_start.slice(0, 5)}–${l.sleep_end.slice(0, 5)}` : 'נרשם', state: 'done' }
+    ? { title: 'שינה', value: `<span class="num">${fmtNum(S.sleep.v, 1)}</span> שעות`, status: l.sleep_start ? `${l.sleep_start.slice(0, 5)}–${l.sleep_end.slice(0, 5)}` : 'נרשם', state: 'done' }
     : { title: 'שינה', value: 'מתי נרדמת?', status: 'שתי שעות, וזהו', state: 'todo' } });
   const steps = S.steps.v;
   tiles.push({ k: 'steps', o: { title: 'צעדים', value: steps != null ? `<span class="num">${fmtNum(steps)}</span>` : '—',
-    status: war ? 'לא נמדד במצב מלחמה' : isToday && steps != null && steps < t.steps ? budgetLine(d) : S.steps.tread ? `מזה <span class="num">${fmtNum(S.steps.tread)}</span> מההליכון` : S.activity.km != null ? `<span class="num">${fmtNum(S.activity.km, 1)}</span> ק״מ` : (isToday ? 'מתמלא לבד בלילה' : 'לא נקלט'),
-    state: war ? 'auto' : steps != null ? (steps >= t.steps ? 'done' : 'auto') : 'auto', p: war ? null : steps != null ? steps / t.steps : 0 } });
+    status: isToday && steps != null && steps < t.steps ? budgetLine(d) : S.steps.tread ? `מזה <span class="num">${fmtNum(S.steps.tread)}</span> מההליכון` : S.activity.km != null ? `<span class="num">${fmtNum(S.activity.km, 1)}</span> ק״מ` : (isToday ? 'מתמלא לבד בלילה' : 'לא נקלט'),
+    state: steps != null ? (steps >= t.steps ? 'done' : 'auto') : 'auto', p: steps != null ? steps / t.steps : 0 } });
   tiles.push({ k: 'protein', o: { title: 'חלבון', value: `<span class="num">${fmtNum(S.protein.v || 0)}</span><small> / ${t.protein_lo} ג׳</small>`,
     status: S.meals ? (S.protein.v >= t.protein_lo ? 'ביעד' : `חסרים <span class="num">${fmtNum(t.protein_lo - (S.protein.v || 0))}</span> ג׳`) : 'מתמלא מהאוכל', state: S.protein.v >= t.protein_lo ? 'done' : 'auto', p: (S.protein.v || 0) / t.protein_lo } });
   tiles.push({ k: 'kcal', o: { title: 'קלוריות', value: `<span class="num">${fmtNum(S.kcal.v || 0)}</span><small> / <span class="num">${t.kcal_lo}–${t.kcal_hi}</span></small>`,
@@ -219,7 +219,6 @@ function boardHtml(d, S) {
     ? { title: 'אימון', value: wk.length ? KIND[wk[wk.length - 1].kind] || 'בוצע' : 'בוצע', status: (() => { const w = wk[wk.length - 1]; if (!w) return 'נרשם'; if (w.source === 'health') return `<span class="num">${fmtNum(w.distance_km, 1)}</span> ק״מ · אוטומטי`; return w.duration_min ? `<span class="num">${w.duration_min}</span> דק׳` : (wk.length > 1 ? `${wk.length} אימונים` : 'נרשם'); })(), state: 'done' }
     : S.train.v === 'rest' ? { title: 'אימון', value: 'יום חניה', status: 'חלק מהתוכנית', state: 'done' }
     : walkHint ? { title: 'אימון', value: 'הייתה הליכה?', status: `<span class="num">${fmtNum(S.activity.km, 1)}</span> ק״מ בבריאות. לחיצה לרישום`, state: 'todo' }
-    : war ? { title: 'אימון', value: 'רק אם יש חלון', status: 'לא חובה היום', state: 'auto', optional: true }
     : { title: 'אימון', value: 'עוד לא', status: 'לחיצה לרישום', state: (isToday && h < 15) ? 'auto' : 'todo' } });
   const wml = Number(l.water_ml) || 0, bml = Number(t.bottle_ml) || 750, wgoal = Math.round((Number(t.water_l) || 3) * 1000);
   tiles.push({ k: 'water', o: { title: 'מים', value: `<span class="num">${fmtNum(wml / 1000, 1)}</span><small> / ${fmtNum(wgoal / 1000, 1)} ל׳</small>`,
@@ -237,15 +236,17 @@ function boardHtml(d, S) {
     tiles.push({ k: 'weight', o: war ? { title: 'שקילה', value: 'תיעוד שקילה', status: 'בונוס, רק אם נוח', state: 'auto', optional: true } : WW.due
       ? { title: 'שקילה', value: 'תיעוד שקילה', status: WW.missing > WW.left ? `${wkLine} · כל שקילה עוזרת` : `${wkLine} · היום צריך כדי להגיע ל־<span class="num">${WW.per}</span>`, state: 'todo' }
       : { title: 'שקילה', value: 'תיעוד שקילה', status: WW.missing ? `${wkLine} · בבוקר, לפני אוכל` : `${wkLine} · ההתחייבות נסגרה`, state: 'auto', optional: true } });
+  // In war mode sleep, food and training live in the war card, so the board keeps only what is not there.
+  if (war) { const keep = tiles.filter(x => ['water', 'creatine', 'weight', 'measure'].includes(x.k)); tiles.length = 0; tiles.push(...keep); const w = tiles.find(x => x.k === 'water'); if (w) w.o.wide = true; }
   const tasks = tiles.filter(x => ['sleep', 'water', 'train', 'creatine', 'weight', 'measure'].includes(x.k) && !x.o.optional);
   const done = tasks.filter(x => x.o.state === 'done').length;
   const order = savedOrder('today', tiles.map(x => x.k));
   tiles.sort((a, b) => order.indexOf(a.k) - order.indexOf(b.k));
   return `<section class="card board">
-    <div class="card-h"><h2>${isToday ? 'היום שלך' : 'היום הזה'}</h2><span class="board-count"><span class="num">${done}/${tasks.length}</span> סגור</span></div>
+    <div class="card-h"><h2>${war ? 'עוד כמה דברים קטנים' : isToday ? 'היום שלך' : 'היום הזה'}</h2><span class="board-count"><span class="num">${done}/${tasks.length}</span> סגור</span></div>
     <div class="board-bar"><i style="--w:${Math.round(done / Math.max(1, tasks.length) * 100)}%"></i></div>
     <div class="tiles" data-tiles>${tiles.map(x => tile(x.k, x.o)).join('')}</div>
-    <div class="order-bar in-card"><button class="order-btn" data-order-tiles>${ICON_ORDER}<span>סידור הכרטיסים</span></button></div>
+    ${war ? '' : `<div class="order-bar in-card"><button class="order-btn" data-order-tiles>${ICON_ORDER}<span>סידור הכרטיסים</span></button></div>`}
   </section>`;
 }
 

@@ -14,7 +14,7 @@ const emit = () => listeners.forEach(fn => { try { fn(store); } catch (e) { cons
 
 export async function loadAll(userId) {
   store.userId = userId;
-  await flushLogs();
+  await flushLogs(); await flushWar();
   const since = shiftDay(iso(), -120);
   const [st, lg, ms, ml, fx, wk, nt, br, ph, dr, fw, th, ex] = await Promise.all([
     sb.from('settings').select('*').maybeSingle(),
@@ -37,7 +37,7 @@ export async function loadAll(userId) {
   const sig = JSON.stringify([st, lg, ms, ml, fx, wk, nt, br, ph, dr, fw, th, ex].map(r => r.data));
   if (store.loaded && sig === lastSig) return;
   lastSig = sig;
-  store.settings = st.data || { goals: {}, targets: {} };
+  store.settings = st.data || { goals: {}, targets: {} }; overlayWar();
   store.logs = lg.data.map(normLog); overlay();
   store.measurements = ms.data.map(m => ({ ...m, waist_cm: num(m.waist_cm), lower_belly_cm: num(m.lower_belly_cm), neck_cm: num(m.neck_cm), weight_kg: num(m.weight_kg) }));
   store.meals = ml.data.map(m => ({ ...m, kcal: num(m.kcal), protein: num(m.protein), carbs: num(m.carbs), fat: num(m.fat), fiber: num(m.fiber), veg_g: num(m.veg_g), kcal_low: num(m.kcal_low), kcal_high: num(m.kcal_high) }));
@@ -257,13 +257,37 @@ export async function saveSettings(patch) {
   store.settings = data; emit();
 }
 // War mode lives in goals.war. The goals are read fresh and only that key is replaced, so nothing the coach wrote is overwritten.
+// The day's choices (kind of day, sleep blocks) are kept on the phone first and sent after, like the daily log: a tap answers
+// at once, and nothing is lost without a connection.
+const warKey = () => `journey.warbox.${store.userId}`;
+let warMem = {}, warT = 0, warBusy = null;
+const readWar = () => { try { return JSON.parse(localStorage.getItem(warKey()) || '{}') || {}; } catch { return warMem; } };
+const writeWar = (b) => { warMem = b; try { if (Object.keys(b).length) localStorage.setItem(warKey(), JSON.stringify(b)); else localStorage.removeItem(warKey()); } catch {} };
+const mergeWar = (war, box) => { for (const [day, p] of Object.entries(box)) { const w = war.find(x => x.from <= day && (!x.to || day <= x.to)); if (w) { w.days = w.days || {}; w.days[day] = { ...w.days[day], ...p }; } } return war; };
+const overlayWar = () => { const w = store.settings?.goals?.war; if (Array.isArray(w)) mergeWar(w, readWar()); };
+export function patchWar(day, patch) {
+  const b = readWar(); b[day] = { ...(b[day] || {}), ...patch }; writeWar(b);
+  overlayWar(); emit(); clearTimeout(warT); warT = setTimeout(flushWar, 600);
+}
+export function flushWar() {
+  if (!store.userId || !Object.keys(readWar()).length) return Promise.resolve(true);
+  return warBusy || (warBusy = (async () => {
+    const sent = readWar();
+    try { await saveWar(war => mergeWar(war, sent)); } catch { return false; }
+    const b = readWar();
+    for (const [day, p] of Object.entries(sent)) { for (const k of Object.keys(p)) if (b[day] && JSON.stringify(b[day][k]) === JSON.stringify(p[k])) delete b[day][k]; if (b[day] && !Object.keys(b[day]).length) delete b[day]; }
+    writeWar(b); return true;
+  })().finally(() => { warBusy = null; }));
+}
+addEventListener('online', () => { flushWar(); });
+setInterval(() => { if (document.visibilityState === 'visible') flushWar(); }, 30000);
 export async function saveWar(change) {
   const { data: cur, error: e1 } = await sb.from('settings').select('goals').eq('user_id', store.userId).single();
   if (e1) throw e1;
   const goals = cur.goals || {}, war = change(structuredClone(Array.isArray(goals.war) ? goals.war : []));
   const { data, error } = await sb.from('settings').update({ goals: { ...goals, war } }).eq('user_id', store.userId).select().single();
   if (error) throw error;
-  store.settings = data; emit();
+  store.settings = data; overlayWar(); emit();
 }
 export async function addPhotoRow(r) {
   const { data, error } = await sb.from('progress_photos').insert({ ...r, user_id: store.userId }).select().single();
