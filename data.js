@@ -256,6 +256,15 @@ export async function saveSettings(patch) {
   if (error) throw error;
   store.settings = data; emit();
 }
+// War mode lives in goals.war. The goals are read fresh and only that key is replaced, so nothing the coach wrote is overwritten.
+export async function saveWar(change) {
+  const { data: cur, error: e1 } = await sb.from('settings').select('goals').eq('user_id', store.userId).single();
+  if (e1) throw e1;
+  const goals = cur.goals || {}, war = change(structuredClone(Array.isArray(goals.war) ? goals.war : []));
+  const { data, error } = await sb.from('settings').update({ goals: { ...goals, war } }).eq('user_id', store.userId).select().single();
+  if (error) throw error;
+  store.settings = data; emit();
+}
 export async function addPhotoRow(r) {
   const { data, error } = await sb.from('progress_photos').insert({ ...r, user_id: store.userId }).select().single();
   if (error) throw error;

@@ -29,10 +29,32 @@ export const targets = () => ({ kcal_lo: 2200, kcal_hi: 2400, protein_lo: 140, p
 // Today, and anything the history does not cover, uses the live targets. Same rule as journey_day_scores in the database.
 export function targetsOn(day) {
   const live = targets(), H = store.targetHistory || [];
-  if (day >= iso() || !H.length) return live;
-  const h = [...H].reverse().find(x => x.from_day <= day) || H[0];
-  return { ...live, ...(h.targets || {}) };
+  const h = day >= iso() || !H.length ? null : [...H].reverse().find(x => x.from_day <= day) || H[0];
+  return warTargets(day, h ? { ...live, ...(h.targets || {}) } : live);
 }
+
+// ---------- war mode (v52) ----------
+// goals.war = [{ from, to, days: { day: { lv: 'g'|'y'|'r', nap: minutes } } }]. An open period has to = null.
+// It is a layer on top: the saved targets never change, and every day outside a period is computed exactly as before.
+export const WAR_SHORT_GOAL = 2;
+export const warPeriod = (day = iso()) => { const a = store.settings?.goals?.war; return (Array.isArray(a) && a.find(p => p.from <= day && (!p.to || day <= p.to))) || null; };
+export function warDay(day = iso()) {
+  const p = warPeriod(day); if (!p) return null;
+  const x = p.days?.[day] || {}, l = logFor(day) || {}, nap = Number(x.nap) || 0;
+  const night = l.sleep_start && l.sleep_end ? sleepHours(l.sleep_start, l.sleep_end) : l.sleep_h ?? null;
+  const sleep = night == null && !nap ? null : Math.round(((night || 0) + nap / 60) * 10) / 10;
+  // Without his own choice the night decides; before the sleep is logged the day is treated as a middle one.
+  const auto = night == null ? 'y' : sleep < 4 ? 'r' : sleep < 6 ? 'y' : 'g';
+  return { lv: ['g', 'y', 'r'].includes(x.lv) ? x.lv : auto, chosen: !!x.lv, known: night != null, nap, sleep, n: daysBetween(p.from, day) + 1, from: p.from };
+}
+function warTargets(day, t) {
+  const w = warDay(day); if (!w) return t;
+  if (w.lv === 'g') return { ...t, sleep_h: 6 };
+  if (w.lv === 'y') return { ...t, sleep_h: 6, protein_lo: Math.min(130, t.protein_lo), kcal_hi: t.kcal_hi + 100 };
+  return { ...t, sleep_h: 6, protein_lo: Math.min(100, t.protein_lo), kcal_hi: t.kcal_hi + 300 };
+}
+// Strength sessions of any length in the Sunday-Saturday week of a day.
+export const strengthDaysInWeek = (day = iso()) => { const s = weekStart(day), e = shiftDay(s, 6); return new Set(store.workouts.filter(w => w.kind === 'strength' && w.day >= s && w.day <= e).map(w => w.day)).size; };
 const height = () => Number(store.settings?.height_cm) || 175;
 
 export function sleepHours(start, end) {
@@ -179,7 +201,8 @@ export function daySupplies(day = iso()) {
   const ms = mealsFor(day);
   const t = targetsOn(day);
   const sum = (k) => ms.reduce((s, m) => s + (m[k] || 0), 0);
-  const sleep = l.sleep_start && l.sleep_end ? sleepHours(l.sleep_start, l.sleep_end) : l.sleep_h;
+  const war = warDay(day);
+  const sleep = war ? war.sleep : l.sleep_start && l.sleep_end ? sleepHours(l.sleep_start, l.sleep_end) : l.sleep_h; // in war mode naps count too
   // Day total = what the iPhone counted + the treadmill steps it did not count (the server keeps them apart, v44).
   const tread = Number(l.tread_steps) || 0, treadKm = Number(l.tread_km) || 0;
   const steps = l.steps == null && !tread ? null : (l.steps || 0) + tread;
@@ -230,9 +253,9 @@ export function guards() {
   // Same guards as the coach, from journey_calc. Strength comes from the app (lifts parsed from his notes).
   const c = store.calc;
   if (c && !c.error) {
-    const out = (c.guards || []).map(g => ({ level: g.key === 'outlier' || g.key === 'plateau' ? 'info' : 'warn', text: g.text }));
+    const out = (c.guards || []).filter(g => !(warPeriod() && ['strength_low', 'plateau'].includes(g.key))).map(g => ({ level: g.key === 'outlier' || g.key === 'plateau' ? 'info' : 'warn', text: g.text }));
     const st = strength();
-    if (st.dropping.length) out.push({ level: 'warn', text: `הכוח יורד שבועיים ברצף ב: ${st.dropping.join(', ')}. התחנה הבאה ממתינה, והמאמן יוסיף אוכל או מנוחה.` });
+    if (st.dropping.length && !warPeriod()) out.push({ level: 'warn', text: `הכוח יורד שבועיים ברצף ב: ${st.dropping.join(', ')}. התחנה הבאה ממתינה, והמאמן יוסיף אוכל או מנוחה.` });
     return out;
   }
   const out = [];
@@ -337,7 +360,7 @@ const COMMON = [
   { name: 'סלט ירקות גדול עם כף שמן', kcal: 150, protein: 3 }
 ];
 export function eveningPlan(day = iso()) {
-  const t = targets(), S = daySupplies(day);
+  const t = targetsOn(day), S = daySupplies(day);
   const kcal = S.kcal.v || 0, prot = S.protein.v || 0;
   const roomLo = Math.max(0, t.kcal_lo - kcal), roomHi = t.kcal_hi - kcal, needP = Math.max(0, t.protein_lo - prot);
   const pool = [...store.fixedMeals.filter(f => f.kcal > 0).map(f => ({ name: f.name, kcal: f.kcal, protein: f.protein || 0, fixed: true })), ...COMMON];
@@ -457,7 +480,7 @@ export function restRank(day) {
   return n;
 }
 export function dayScore(day) {
-  const t = targetsOn(day), S = daySupplies(day), l = S.log || {};
+  const t = targetsOn(day), S = daySupplies(day), l = S.log || {}, war = warDay(day);
   const complete = isCompleteDay(day);
   const c = {};
   if (complete && S.protein.v != null) c.protein = { s: ramp(S.protein.v, t.protein_lo * 0.5, t.protein_lo), v: S.protein.v };
@@ -465,7 +488,7 @@ export function dayScore(day) {
     const k = S.kcal.v, off = k < t.kcal_lo ? t.kcal_lo - k : k > t.kcal_hi ? k - t.kcal_hi : 0;
     c.kcal = { s: clamp(1 - off / 400), v: k, side: k < t.kcal_lo ? 'low' : k > t.kcal_hi ? 'high' : 'in' };
   }
-  if (S.sleep.v != null) c.sleep = { s: ramp(S.sleep.v, 5, t.sleep_h), v: S.sleep.v };
+  if (S.sleep.v != null) c.sleep = { s: ramp(S.sleep.v, war ? 3 : 5, t.sleep_h), v: S.sleep.v };
   if (S.train.v === true || (S.train.v === 'rest' && trainedOn(day))) c.train = { s: 1, v: true };
   else if (S.train.v === 'rest') c.train = restRank(day) <= REST_PER_WEEK ? { s: 1, v: 'rest' } : { s: 0, v: 'rest_over' };
   else if (S.train.v === false) c.train = { s: 0, v: false };
@@ -475,7 +498,9 @@ export function dayScore(day) {
   if (wml != null) c.water = { s: ramp(wml, 1000, wgoal), v: wml };
   const W = weightsFor(day);
   if (complete && W.structure) { const st = mealStructure(day); if (st) c.structure = { s: st.s, v: st.parts }; }
-  if (!complete || !c.protein || !c.kcal) return { day, partial: true, comps: c };
+  // War mode: steps (the phone is not on him), the meal structure and a missing workout are not judged; a workout that was done counts.
+  if (war) { delete c.steps; delete c.structure; if (c.train?.v !== true) delete c.train; if (war.lv === 'r') return { day, partial: true, red: true, war, comps: c }; }
+  if (!complete || !c.protein || !c.kcal) return { day, partial: true, war, comps: c };
   let sum = 0, wsum = 0;
   for (const [k, x] of Object.entries(c)) { sum += W[k] * x.s; wsum += W[k]; }
   const score = Math.round(100 * sum / wsum);
@@ -485,7 +510,7 @@ export function dayScore(day) {
   const worst = c[worstK].s < 0.9 ? worstK : null;
   // Hierarchy: the structure tip speaks only when protein and calories are already on target.
   const meal = c.structure && c.structure.s < 0.9 && c.protein.s >= 0.9 && c.kcal.s >= 0.9 ? structureTip(c.structure.v) : null;
-  return { day, partial: false, score, comps: c, missing: Object.keys(W).filter(k => !c[k]),
+  return { day, partial: false, war, score, comps: c, missing: Object.keys(W).filter(k => !c[k]),
     strong: scoreLine(best, c[best], t, true), fix: worst ? scoreLine(worst, c[worst], t, false) : null, meal };
 }
 
@@ -633,9 +658,22 @@ export function morningStatus(day = iso()) {
     : { k: 'steps', title: steps.plan ? (steps.plan === 1 ? 'הליכה ארוכה אחת עד שבת' : `${steps.plan} הליכות ארוכות עד שבת`) : '10,000 צעדים ביום עד שבת', text: `תקציב הצעדים המלא כבר לא ריאלי. ככה השבוע יסתיים בממוצע ${fmt(steps.reach)} ביום.` };
   else if (needS > 0) act = { k: 'train', title: needS === 1 ? 'נשאר אימון כוח אחד השבוע' : `${needS} אימוני כוח השבוע`, text: `בימים שתבחר.${M.low ? ` כדאי להתחיל ב${M.low.label}.` : ''}` };
   else act = { k: 'ok', title: 'להמשיך בדיוק ככה', text: 'כל התחומים במסלול השבוע.' };
+  const war = warDay(day);
+  let warSleep = null, warStrength = 0;
+  if (war) {
+    const sl = days.map(d => daySupplies(d).sleep.v).filter(v => v != null);
+    warSleep = sl.length ? Math.round(sl.reduce((a, b) => a + b, 0) / sl.length * 10) / 10 : null;
+    warStrength = strengthDaysInWeek(day);
+    const T = targetsOn(day);
+    act = !war.chosen && !war.known ? { k: 'war', title: 'לבחור את סוג היום', text: 'לחיצה אחת בכרטיס מצב מלחמה, וכל היעדים של היום מתאימים את עצמם.' }
+      : war.lv === 'r' ? { k: 'war', title: 'לאכול ולישון כשאפשר', text: 'היום לא נמדד. כל מנת חלבון שתפגוש היא רווח.' }
+      : war.lv === 'g' && warStrength < WAR_SHORT_GOAL ? { k: 'war', title: '12 דקות אימון, כשיש חלון', text: `השבוע ${warStrength} מתוך ${WAR_SHORT_GOAL}. גם אימון אחד בשבוע שומר על הכוח.` }
+      : { k: 'war', title: `${T.protein_lo} ג׳ חלבון היום`, text: 'החלבון קודם בכל ארוחה. הקלוריות רק אחריו.' };
+  }
   return { y, score: dayScore(y), fresh, days: days.length, full: full.length, kcal, protein, strength: strengthDays, weigh: W, steps, t,
     kState: kcal == null ? null : kcal > t.kcal_hi || kcal < t.kcal_lo ? (Math.min(Math.abs(kcal - t.kcal_hi), Math.abs(kcal - t.kcal_lo)) <= 100 ? 'near' : 'off') : 'ok',
     pState: protein == null ? null : protein >= t.protein_lo ? 'ok' : protein >= t.protein_lo - 15 ? 'near' : 'off',
-    rate: trT != null ? { now: Number(trT), goal: Number(rate) || 0.75 } : null, act };
+    war, warSleep, warStrength,
+    rate: trT != null && !war ? { now: Number(trT), goal: Number(rate) || 0.75 } : null, act };
 }
 const fmt = (n) => Math.round(n).toLocaleString('en-US');

@@ -25,7 +25,7 @@ function dots(start, selected) {
   const t = iso();
   return `<div class="wk-dots">${W.days.map((d, i) => { const now = d.day === t && d.partial;
     return `<button class="wk-dot ${d.future ? 'future' : now ? 'now' : d.partial ? 'partial' : tone(d.score)} ${d.day === selected ? 'sel' : ''}" data-day="${d.day}" ${d.future ? 'disabled' : ''}>
-      <b class="num">${d.future ? '' : now ? '•' : d.partial ? 'ח' : d.score}</b><small>${DOW[i]}</small></button>`; }).join('')}</div>`;
+      <b class="num">${d.future ? '' : now ? '•' : d.red ? '–' : d.partial ? 'ח' : d.score}</b><small>${DOW[i]}</small></button>`; }).join('')}</div>`;
 }
 
 // The morning card (v45): how yesterday ended, where the week stands, one thing for today. Shown when he is up, not at a
@@ -33,10 +33,10 @@ function dots(start, selected) {
 export function morningHtml(day) {
   const M = morningStatus(day), d = M.score, n = (v, x = 0) => `<span class="num">${fmtNum(v, x)}</span>`;
   const cell = (label, value, sub, st) => `<div class="mo-c ${st || ''}"><small>${label}</small><b>${value}</b><span>${sub}</span></div>`;
-  const y = d.partial
+  const y = d.red ? '<div class="mo-y"><b>אתמול היה יום אדום</b><span class="muted small">לא נמדד, ואין מה להשלים.</span></div>' : d.partial
     ? '<div class="mo-y"><b>אתמול עוד לא נסגר</b><span class="muted small">הציון יופיע אחרי הסגירה. השאלה מחכה ממש כאן מתחת.</span></div>'
     : `<div class="mo-y"><b>אתמול</b><span class="small"><span class="up">חזק:</span> ${esc(d.strong)}</span>${d.fix ? `<span class="small"><span class="acc">לשפר:</span> ${esc(d.fix.split('. ')[0])}</span>` : ''}</div>`;
-  const s = M.steps, wk = M.fresh ? '7 הימים האחרונים' : 'השבוע עד עכשיו';
+  const s = M.steps, W = M.war, wk = M.fresh ? '7 הימים האחרונים' : 'השבוע עד עכשיו';
   return `<section class="card morning" data-sum="${M.y}">
     <div class="card-h"><h2>הבוקר שלך</h2>${M.rate ? `<span class="muted small">קצב <bdi dir="ltr" class="num">${M.rate.now > 0 ? '+' : ''}${M.rate.now.toFixed(1)}%</bdi> בשבוע</span>` : ''}</div>
     <div class="ds-row">${ring(d.partial ? null : d.score, 58)}${y}</div>
@@ -45,8 +45,9 @@ export function morningHtml(day) {
     <div class="mo-g">
       ${cell('קלוריות', M.kcal == null ? '—' : n(M.kcal), M.kcal == null ? 'אין ימים שלמים' : `<bdi dir="ltr" class="num">${fmtNum(M.t.kcal_lo)}–${fmtNum(M.t.kcal_hi)}</bdi>`, M.kState)}
       ${cell('חלבון', M.protein == null ? '—' : `${n(M.protein)} ג׳`, `יעד <span class="num">${M.t.protein_lo}</span>+`, M.pState)}
-      ${cell('אימוני כוח', `<bdi dir="ltr" class="num">${M.strength}/3</bdi>`, M.strength >= 3 ? 'הושלם' : M.fresh ? 'ב־7 ימים' : 'עד שבת', M.strength >= 3 ? 'ok' : '')}
-      ${cell('צעדים', n(s.done), `מתוך <span class="num">${fmtNum(s.budget)}</span>`, '')}
+      ${W ? cell('אימונים', `<bdi dir="ltr" class="num">${M.warStrength}/2</bdi>`, M.warStrength >= 2 ? 'הושלם' : 'עד שבת', M.warStrength >= 1 ? 'ok' : '')
+        + cell('שינה', M.warSleep == null ? '—' : `${n(M.warSleep, 1)} ש׳`, 'בממוצע', '') : `${cell('אימוני כוח', `<bdi dir="ltr" class="num">${M.strength}/3</bdi>`, M.strength >= 3 ? 'הושלם' : M.fresh ? 'ב־7 ימים' : 'עד שבת', M.strength >= 3 ? 'ok' : '')}
+      ${cell('צעדים', n(s.done), `מתוך <span class="num">${fmtNum(s.budget)}</span>`, '')}`}
     </div>
   </section>`;
 }
@@ -55,10 +56,12 @@ export function morningHtml(day) {
 export function summaryHtml(day, { title }) {
   const d = dayScore(day);
   if (d.partial) {
+    if (d.red && day === iso()) return '';
     return `<section class="card day-sum" data-sum="${day}">
       <div class="card-h"><h2>${esc(title)}</h2><span class="muted small">${esc(fmtDay(day))}</span></div>
       <div class="ds-row">${ring(null)}<p class="muted small">${day === iso()
         ? 'היום עוד לא נסגר. הציון יופיע אחרי שתסגור את היום בכרטיס הערב, ויתעדכן בלילה עם הצעדים והאימון.'
+        : d.red ? 'יום אדום. הוא לא נמדד ולא מקבל ציון, וזה חלק מהתוכנית.'
         : 'היום הזה לא נסגר כיום שלם, ולכן אין לו ציון. ציון בלי כל האוכל היה מטעה. אפשר להשלים את הארוחות החסרות ולסגור אותו.'}</p></div>
       ${dots(weekStart(day), day)}
     </section>`;
@@ -122,9 +125,9 @@ export function openWeek(day, { openDay } = {}) {
         <button class="icon-btn" data-wnext aria-label="שבוע הבא" ${isThis ? 'disabled' : ''}><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button></div>
       ${dots(start, sel)}
       ${sel >= start && sel < shiftDay(start, 7) ? `<section class="wk-day">
-        <div class="card-h"><h3>${esc(fmtDay(sel))}</h3><span class="score-pill ${d.partial ? 'none' : tone(d.score)}">${d.partial ? 'חלקי' : `<span class="num">${d.score}</span>`}</span></div>
-        ${Object.keys(SCORE_W).filter(k => k !== 'structure' || d.day >= '2026-12-02').map(k => { const x = d.comps[k]; return `<div class="wk-comp ${x ? '' : 'miss'}"><span>${SCORE_LABEL[k]}</span><span class="bar"><i style="--w:${x ? Math.round(x.s * 100) : 0}%"></i></span><span class="v">${x ? fmtComp(k, x) : 'לא נרשם'}</span></div>`; }).join('')}
-        ${d.partial ? '<p class="muted small">יום שלא נסגר כשלם לא מקבל ציון, כדי שיום טוב שחסרה בו ארוחה לא ייראה כמו יום גרוע.</p>' : `<p class="small"><span class="up">חזק:</span> ${esc(d.strong)}${d.fix ? `<br><span class="acc">לשפר:</span> ${esc(d.fix)}` : ''}${d.meal ? `<br><span class="acc">מבנה:</span> ${esc(d.meal)}` : ''}</p>`}
+        <div class="card-h"><h3>${esc(fmtDay(sel))}</h3><span class="score-pill ${d.partial ? 'none' : tone(d.score)}">${d.red ? 'יום אדום' : d.partial ? 'חלקי' : `<span class="num">${d.score}</span>`}</span></div>
+        ${Object.keys(SCORE_W).filter(k => (k !== 'structure' || d.day >= '2026-12-02') && !(d.war && ['steps', 'structure'].includes(k)) && !(d.war && k === 'train' && !d.comps.train)).map(k => { const x = d.comps[k]; return `<div class="wk-comp ${x ? '' : 'miss'}"><span>${SCORE_LABEL[k]}</span><span class="bar"><i style="--w:${x ? Math.round(x.s * 100) : 0}%"></i></span><span class="v">${x ? fmtComp(k, x) : 'לא נרשם'}</span></div>`; }).join('')}
+        ${d.red ? '<p class="muted small">מצב מלחמה, יום אדום: לא נמדד.</p>' : d.partial ? '<p class="muted small">יום שלא נסגר כשלם לא מקבל ציון, כדי שיום טוב שחסרה בו ארוחה לא ייראה כמו יום גרוע.</p>' : `<p class="small"><span class="up">חזק:</span> ${esc(d.strong)}${d.fix ? `<br><span class="acc">לשפר:</span> ${esc(d.fix)}` : ''}${d.meal ? `<br><span class="acc">מבנה:</span> ${esc(d.meal)}` : ''}</p>`}
         ${openDay ? '<button class="btn ghost" data-open-day>פתיחת היום הזה</button>' : ''}
       </section>` : ''}
       <h3 class="wk-h">הצלחה לפי תחום</h3>

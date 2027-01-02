@@ -1,6 +1,6 @@
 // Journey — "היום": opens in the world, supplies fill themselves, one "next thing" at a time.
 import { store, patchLog, logFor, mealsFor, addNote, addWorkout } from './data.js';
-import { journeyIndex, daySupplies, weighWeek, goals, targets, sleepHours, lastMeasureDate, REGIONS, isCompleteDay, weekStart, targetsOn, weekSteps, morningEnd } from './engine.js';
+import { journeyIndex, daySupplies, weighWeek, goals, targets, sleepHours, lastMeasureDate, REGIONS, isCompleteDay, weekStart, targetsOn, weekSteps, morningEnd, warDay } from './engine.js';
 import { esc, iso, shiftDay, daysBetween, fmtDay, fmtNum, hourNow, sheet, toast, reduced, savedOrder, bindOrderButton, ICON_ORDER } from './ui.js';
 import { openMeals, mealsHtml, slotOf, waitingHtml } from './meals.js';
 import { openMeasure } from './measure.js';
@@ -10,6 +10,7 @@ import { eveningHtml, bindEvening } from './evening.js';
 import { pushState, enablePush } from './push.js';
 import { summaryHtml, morningHtml, weekRowHtml, bindDaily } from './daily.js';
 import { mixStrip } from './mix.js';
+import { warCard, bindWar } from './war.js';
 
 let day = iso();
 
@@ -60,6 +61,8 @@ export function renderToday(view, { go }) {
       <span class="ss-idx"><b class="num">${fmtNum(J.index, 1)}</b><small>מדד</small></span>
       <svg class="ss-go" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg>
     </button>
+
+    ${warCard(day)}
 
     ${day === today ? waitingHtml() : ''}
 
@@ -115,6 +118,7 @@ export function renderToday(view, { go }) {
   bindEvening(view, day, { openMeals, openTrain: openTrainingFor, rerender: () => renderToday(view, { go }) });
   bindDaily(view, { openDay: (d) => { day = d; renderToday(view, { go }); window.scrollTo(0, 0); } });
   bindQuestion(view, [brief, mid]);
+  bindWar(view, day, { rerender: () => renderToday(view, { go }) });
   pushNudge(view);
   boardFeedback(view);
 }
@@ -190,30 +194,32 @@ function tile(key, { title, value, status, state, p = null, wide = false }) {
 }
 
 function boardHtml(d, S) {
-  const t = targetsOn(d), l = S.log || {}, isToday = d === iso(), h = hourNow();
+  const t = targetsOn(d), l = S.log || {}, isToday = d === iso(), h = hourNow(), war = warDay(d);
   const lastM = lastMeasureDate();
   const tiles = [];
   // Due on today's board whenever this week (Sunday to Saturday) has no measurement yet.
   if (isToday && (!lastM || lastM < weekStart(d)))
-    tiles.push({ k: 'measure', o: { title: 'המדידה השבועית', value: 'הגיע הזמן', status: 'דקה אחת, עם הנחיה לכל מדידה', state: 'todo', wide: true } });
+    tiles.push({ k: 'measure', o: war ? { title: 'מדידת מותניים', value: 'כשאתה בבית', status: 'לא חובה במצב מלחמה', state: 'auto', wide: true, optional: true }
+      : { title: 'המדידה השבועית', value: 'הגיע הזמן', status: 'דקה אחת, עם הנחיה לכל מדידה', state: 'todo', wide: true } });
   tiles.push({ k: 'sleep', o: S.sleep.v != null
-    ? { title: 'שינה', value: `<span class="num">${fmtNum(S.sleep.v, 1)}</span> שעות`, status: l.sleep_start ? `${l.sleep_start.slice(0, 5)}–${l.sleep_end.slice(0, 5)}` : 'נרשם', state: 'done' }
+    ? { title: 'שינה', value: `<span class="num">${fmtNum(S.sleep.v, 1)}</span> שעות`, status: war?.nap ? `כולל <span class="num">${war.nap}</span> דק׳ נמנום` : l.sleep_start ? `${l.sleep_start.slice(0, 5)}–${l.sleep_end.slice(0, 5)}` : 'נרשם', state: 'done' }
     : { title: 'שינה', value: 'מתי נרדמת?', status: 'שתי שעות, וזהו', state: 'todo' } });
   const steps = S.steps.v;
   tiles.push({ k: 'steps', o: { title: 'צעדים', value: steps != null ? `<span class="num">${fmtNum(steps)}</span>` : '—',
-    status: isToday && steps != null && steps < t.steps ? budgetLine(d) : S.steps.tread ? `מזה <span class="num">${fmtNum(S.steps.tread)}</span> מההליכון` : S.activity.km != null ? `<span class="num">${fmtNum(S.activity.km, 1)}</span> ק״מ` : (isToday ? 'מתמלא לבד בלילה' : 'לא נקלט'),
-    state: steps != null ? (steps >= t.steps ? 'done' : 'auto') : 'auto', p: steps != null ? steps / t.steps : 0 } });
+    status: war ? 'לא נמדד במצב מלחמה' : isToday && steps != null && steps < t.steps ? budgetLine(d) : S.steps.tread ? `מזה <span class="num">${fmtNum(S.steps.tread)}</span> מההליכון` : S.activity.km != null ? `<span class="num">${fmtNum(S.activity.km, 1)}</span> ק״מ` : (isToday ? 'מתמלא לבד בלילה' : 'לא נקלט'),
+    state: war ? 'auto' : steps != null ? (steps >= t.steps ? 'done' : 'auto') : 'auto', p: war ? null : steps != null ? steps / t.steps : 0 } });
   tiles.push({ k: 'protein', o: { title: 'חלבון', value: `<span class="num">${fmtNum(S.protein.v || 0)}</span><small> / ${t.protein_lo} ג׳</small>`,
     status: S.meals ? (S.protein.v >= t.protein_lo ? 'ביעד' : `חסרים <span class="num">${fmtNum(t.protein_lo - (S.protein.v || 0))}</span> ג׳`) : 'מתמלא מהאוכל', state: S.protein.v >= t.protein_lo ? 'done' : 'auto', p: (S.protein.v || 0) / t.protein_lo } });
   tiles.push({ k: 'kcal', o: { title: 'קלוריות', value: `<span class="num">${fmtNum(S.kcal.v || 0)}</span><small> / <span class="num">${t.kcal_lo}–${t.kcal_hi}</span></small>`,
     status: S.meals ? (S.kcal.v > t.kcal_hi ? 'מעל היעד' : `נשארו כ-<span class="num">${fmtNum(Math.max(0, t.kcal_hi - S.kcal.v))}</span>`) : 'מתמלא מהאוכל', state: 'auto', p: (S.kcal.v || 0) / t.kcal_hi } });
   const wk = store.workouts.filter(w => w.day === d);
   const KIND = { strength: 'כוח', walk: 'הליכה', run: 'ריצה', treadmill: 'הליכון', other: 'אימון' };
-  const walkHint = S.train.v == null && S.activity.phoneKm != null && S.activity.phoneKm >= 3;
+  const walkHint = !war && S.train.v == null && S.activity.phoneKm != null && S.activity.phoneKm >= 3;
   tiles.push({ k: 'train', o: S.train.v === true
     ? { title: 'אימון', value: wk.length ? KIND[wk[wk.length - 1].kind] || 'בוצע' : 'בוצע', status: (() => { const w = wk[wk.length - 1]; if (!w) return 'נרשם'; if (w.source === 'health') return `<span class="num">${fmtNum(w.distance_km, 1)}</span> ק״מ · אוטומטי`; return w.duration_min ? `<span class="num">${w.duration_min}</span> דק׳` : (wk.length > 1 ? `${wk.length} אימונים` : 'נרשם'); })(), state: 'done' }
     : S.train.v === 'rest' ? { title: 'אימון', value: 'יום חניה', status: 'חלק מהתוכנית', state: 'done' }
     : walkHint ? { title: 'אימון', value: 'הייתה הליכה?', status: `<span class="num">${fmtNum(S.activity.km, 1)}</span> ק״מ בבריאות. לחיצה לרישום`, state: 'todo' }
+    : war ? { title: 'אימון', value: 'רק אם יש חלון', status: 'לא חובה היום', state: 'auto', optional: true }
     : { title: 'אימון', value: 'עוד לא', status: 'לחיצה לרישום', state: (isToday && h < 15) ? 'auto' : 'todo' } });
   const wml = Number(l.water_ml) || 0, bml = Number(t.bottle_ml) || 750, wgoal = Math.round((Number(t.water_l) || 3) * 1000);
   tiles.push({ k: 'water', o: { title: 'מים', value: `<span class="num">${fmtNum(wml / 1000, 1)}</span><small> / ${fmtNum(wgoal / 1000, 1)} ל׳</small>`,
@@ -228,7 +234,7 @@ function boardHtml(d, S) {
   if (l.weight_kg != null)
     tiles.push({ k: 'weight', o: { title: 'שקילה', value: `<span class="num">${fmtNum(l.weight_kg, 1)}</span> ק״ג`, status: `נרשם · ${wkLine}`, state: 'done' } });
   else if (isToday)
-    tiles.push({ k: 'weight', o: WW.due
+    tiles.push({ k: 'weight', o: war ? { title: 'שקילה', value: 'תיעוד שקילה', status: 'בונוס, רק אם נוח', state: 'auto', optional: true } : WW.due
       ? { title: 'שקילה', value: 'תיעוד שקילה', status: WW.missing > WW.left ? `${wkLine} · כל שקילה עוזרת` : `${wkLine} · היום צריך כדי להגיע ל־<span class="num">${WW.per}</span>`, state: 'todo' }
       : { title: 'שקילה', value: 'תיעוד שקילה', status: WW.missing ? `${wkLine} · בבוקר, לפני אוכל` : `${wkLine} · ההתחייבות נסגרה`, state: 'auto', optional: true } });
   const tasks = tiles.filter(x => ['sleep', 'water', 'train', 'creatine', 'weight', 'measure'].includes(x.k) && !x.o.optional);
@@ -319,7 +325,7 @@ function openSupply(key) {
     const s = sheet(`<h2>צעדים</h2><p class="muted small">מתמלאים לבד כל לילה מאפליקציית הבריאות, דרך קיצור הדרך. אפשר גם לתקן ידנית.</p>
       <div class="inline-in"><input class="num-in num" inputmode="numeric" value="${l.steps ?? ''}" placeholder="—" data-v><span>צעדים${daySupplies(day).steps.tread ? ' שהאייפון ספר' : ''}</span></div>
       ${treadBox(daySupplies(day).steps)}
-      ${day === iso() ? budgetBox(day) : ''}
+      ${day === iso() && !warDay(day) ? budgetBox(day) : ''}
       <p class="muted small">היעד: <span class="num">${fmtNum(targetsOn(day).steps)}</span> ביום בממוצע. ימי הליכה ארוכה מאזנים ימים רגועים.</p>
       ${l.distance_km != null || l.active_kcal != null ? `<div class="macro4 three"><div><b class="num">${fmtNum(daySupplies(day).activity.km, 1)}</b><small>ק״מ</small></div><div><b class="num">${fmtNum(l.active_kcal)}</b><small>קק״ל פעילות</small></div><div><b class="num">${fmtNum(l.exercise_min)}</b><small>דקות פעילות</small></div></div>
       <p class="muted small">מאפליקציית הבריאות, כולל הליכות מנייקי. הקלוריות הן הערכה של הטלפון: לא "מחזירים" אותן באוכל. הכיול השבועי כבר מתחשב בכל הפעילות דרך מגמת המשקל.</p>` : ''}

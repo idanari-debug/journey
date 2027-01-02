@@ -6,6 +6,7 @@ import { signOut } from './auth.js';
 import { STATION_URL } from './meals.js';
 import { pushState, enablePush, disablePush } from './push.js';
 import { bindBackup } from './backup.js';
+import { warSettings, bindWarSettings } from './war.js';
 
 const DAYS = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
 
@@ -14,6 +15,7 @@ export function renderSettings(view, { go }) {
   view.innerHTML = `
     <button class="back-btn" data-back><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>היום</button>
     <h1 class="screen-title">הגדרות</h1>
+    ${warSettings()}
     <section class="card">
       <div class="card-h"><h2>היעדים</h2></div>
       <div class="kv"><span>מותניים</span><span><span class="num">${fmtNum(G.start.waist, 1)}</span> ← <span class="num">${fmtNum(G.goal.waist, 1)}</span></span></div>
@@ -56,6 +58,7 @@ export function renderSettings(view, { go }) {
     </section>`;
   view.querySelector('[data-back]').onclick = () => go('today');
   bindBackup(view);
+  bindWarSettings(view, { rerender: () => renderSettings(view, { go }), go });
   paintPush(view);
   view.querySelector('[data-out]').onclick = signOut;
   view.querySelector('[data-plate]').onchange = async (e) => {

@@ -1,7 +1,7 @@
 // Journey — the evening card (from 18:30, before dinner) and the end-of-day question "רשמת הכול?".
 // All numbers are computed by the engine; nothing here is AI.
 import { logFor, mealsFor, patchLog, draftsFor } from './data.js';
-import { eveningPlan } from './engine.js';
+import { eveningPlan, warDay } from './engine.js';
 import { esc, iso, shiftDay, fmtNum, toast } from './ui.js';
 
 const nowMin = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
@@ -17,6 +17,7 @@ function closeTarget(day) {
 // because some days there is no time to log everything before midnight.
 function yesterdayOpen() {
   const y = shiftDay(iso(), -1), l = logFor(y);
+  if (warDay(y)?.lv === 'r') return null; // a red day is not chased
   return l?.day_complete == null && (mealsFor(y).length > 0 || !!l) ? y : null;
 }
 
@@ -50,8 +51,9 @@ export function eveningHtml(day) {
 
 function todayEvening(day) {
   const today = iso(), m = nowMin();
-  const showPlan = day === today && m >= 18 * 60 + 30;
-  const target = closeTarget(day);
+  const war = warDay(day), red = war?.lv === 'r';
+  const showPlan = day === today && m >= 18 * 60 + 30 && !red;
+  const target = red && day === today ? null : closeTarget(day);
   if (!showPlan && !target) return '';
   if (!showPlan) {
     // Morning question about yesterday, or a past day on screen: a small card with the question only.
@@ -73,9 +75,9 @@ function todayEvening(day) {
         <span class="muted small">בערך <span class="num">${fmtNum(P.pick.kcal)}</span> קק״ל · <span class="num">${fmtNum(P.pick.protein)}</span> ג׳ חלבון${P.pick.items.some(x => x.fixed) ? ' · מהפריטים הקבועים שלך' : ''}</span></div>` : ''}`;
   }
   const open = [];
-  if (P.train !== true && P.train !== 'rest') open.push(`<button class="ev-chip" data-ev="train">אימון עוד לא נרשם</button>`);
+  if (!war && P.train !== true && P.train !== 'rest') open.push(`<button class="ev-chip" data-ev="train">אימון עוד לא נרשם</button>`);
   if (!P.creatine) open.push(`<button class="ev-chip" data-ev="creatine">קריאטין · לחיצה לסימון</button>`);
-  if (P.steps != null && P.steps < P.stepsGoal) { const miss = P.stepsGoal - P.steps; open.push(`<span class="ev-chip info">חסרים <span class="num">${fmtNum(miss)}</span> צעדים · הליכה של כ-<span class="num">${Math.ceil(miss / 110)}</span> דק׳ אחרי האוכל</span>`); }
+  if (!war && P.steps != null && P.steps < P.stepsGoal) { const miss = P.stepsGoal - P.steps; open.push(`<span class="ev-chip info">חסרים <span class="num">${fmtNum(miss)}</span> צעדים · הליכה של כ-<span class="num">${Math.ceil(miss / 110)}</span> דק׳ אחרי האוכל</span>`); }
   return `<section class="card evening" id="evening">
     <div class="card-h"><h2>${late ? 'סוף היום' : 'לפני ארוחת הערב'}</h2><span class="muted small">נכון לעכשיו</span></div>
     ${main}
